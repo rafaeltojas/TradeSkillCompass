@@ -1,0 +1,44 @@
+name: Publish addon release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check Lua and test the planner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.1
+          cd TradeSkillCompass
+          for file in *.lua; do luac5.1 -p "$file"; done
+          lua5.1 ../tests/essence-pricing.lua
+      - name: Build installable ZIP
+        run: python3 tools/package.py
+      - name: Publish version from addon manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^## Version: //p' TradeSkillCompass/TradeSkillCompass.toc)
+          tag="v$version"
+          zip="dist/TradeSkillCompass-$version.zip"
+          draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || true)
+          if [[ "$draft" == "false" ]]; then
+            echo "Release $tag already published."
+            exit 0
+          fi
+          if [[ -z "$draft" ]]; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "TradeSkill Compass $version" --generate-notes --draft
+          fi
+          gh release upload "$tag" "$zip" --clobber
+          gh release edit "$tag" --draft=false
