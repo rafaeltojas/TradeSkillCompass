@@ -314,7 +314,7 @@ local function UpdateHeader()
     panel.priceSource:SetEnabled(addon.HasAuctionatorPriceAPI() and not scanning and not calculating and not shopping)
     SetSelected(panel.priceSource, usingAuctionator)
     panel.scanButton:SetText(scanning and "Cancel Scan" or usingAuctionator and "Refresh Prices" or "Scan AH")
-    panel.scanButton:SetEnabled(not usingAuctionator or (not calculating and not shopping))
+    panel.scanButton:SetEnabled(scanning or (not calculating and not shopping))
     panel.scanStatus:SetText(scanMessage or "")
     local status, statusColor = PlanStatus()
     panel.status:SetText(status)
@@ -329,8 +329,6 @@ local function UpdateHeader()
     local checking = addon.IsCheckingPrices()
     panel.calculate:SetText(checking and "Stop price check" or calculating and "Calculating…" or "Calculate route")
     panel.calculate:SetEnabled(checking or ((snapshot ~= nil or usingAuctionator) and not calculating and not scanning))
-    local hasSkipped = excluded[profession] and next(excluded[profession]) ~= nil
-    panel.reset:SetShown(tab == "route" and hasSkipped or false)
     panel.reset:SetEnabled(not calculating)
     for id, button in pairs(panel.professions) do
         SetSelected(button, id == profession)
@@ -339,14 +337,10 @@ local function UpdateHeader()
     end
     SetSelected(panel.netMode, not compareCash)
     SetSelected(panel.cashMode, compareCash)
-    panel.copy:SetShown(tab == "shopping" and plan ~= nil)
-    panel.buyRange:SetShown(tab == "shopping" and plan ~= nil)
-    panel.buyRange:SetEnabled(not calculating and plan ~= nil and plan.reached > plan.start)
+    panel.buyRange:SetEnabled(not scanning and not calculating and plan ~= nil and plan.reached > plan.start)
     for key, button in pairs(panel.tabs) do
         if key == tab then PanelTemplates_SelectTab(button) else PanelTemplates_DeselectTab(button) end
     end
-    panel.allItems:SetShown(tab == "shopping" and plan ~= nil)
-    panel.byStep:SetShown(tab == "shopping" and plan ~= nil)
     SetSelected(panel.allItems, shoppingView == "all")
     SetSelected(panel.byStep, shoppingView == "steps")
     if tab == "shopping" then
@@ -737,8 +731,10 @@ end
 Render = function(reset)
     if not panel then return end
     local previous = reset and 0 or panel.scroll:GetVerticalScroll()
-    local hasTools = tab == "shopping" and plan or tab == "route" and excluded[profession] and next(excluded[profession])
-    local top = hasTools and -292 or -252
+    local showShopping = tab == "shopping" and plan ~= nil
+    panel.shoppingActions:SetShown(showShopping)
+    panel.reset:SetShown(tab == "route" and excluded[profession] ~= nil and next(excluded[profession]) ~= nil)
+    local top = showShopping and -292 or -252
     panel.columns.frame:SetPoint("TOPLEFT", MAIN_X, top)
     panel.scroll:SetPoint("TOPLEFT", MAIN_X, top - 28)
     panel.lineCount, panel.contentHeight = 0, 0
@@ -819,6 +815,16 @@ local function CopyShopping()
     panel.copyText:HighlightText()
 end
 
+local function RunCalculation(work, ...)
+    local ok, err = pcall(work, ...)
+    if not ok then
+        calculating, calculateAgain, plan, planOptions = false, nil, nil, nil
+        message = "Could not calculate this route. Click Calculate route to retry."
+        Render(true)
+        geterrorhandler()(err)
+    end
+end
+
 Calculate = function(checkPrices)
     if calculating then
         calculateAgain = checkPrices and "live" or "saved"
@@ -844,10 +850,10 @@ Calculate = function(checkPrices)
     message = snapshot.source == "Auctionator" and "Calculating with Auctionator prices…" or "Calculating with your saved scan…"
     UpdateHeader()
     local selected, useSharedStations = profession, sharedStations[profession]
-    addon.PreparePlanOptions(selected, startSkill, target, compareCash, allowGreen, snapshot, function(options)
+    local function PricesReady(options)
         options.excluded = excluded[selected]
         options.allowSharedStations = useSharedStations
-        local function Complete(reason)
+        local function BuildRoute(reason)
             calculating = false
             if calculateAgain or snapshot ~= addon.GetPriceSnapshot() then
                 local nextCheck = calculateAgain
@@ -862,6 +868,7 @@ Calculate = function(checkPrices)
             expanded, shoppingExpanded, specialtyExpanded, message = nil, nil, nil, nil
             Render(true)
         end
+        local function Complete(reason) RunCalculation(BuildRoute, reason) end
         if checkPrices and not calculateAgain and panel:IsShown() and snapshot == addon.GetPriceSnapshot() then
             local targets = addon.RoutePriceTargets(selected, startSkill, target, options)
             if addon.CheckPriceTiers(snapshot, targets, function(checked, total)
@@ -870,7 +877,8 @@ Calculate = function(checkPrices)
             end, Complete) then return end
         end
         Complete()
-    end, function(options)
+    end
+    local function Reprice(options)
         if calculating or not plan or planOptions ~= options or snapshot ~= addon.GetPriceSnapshot() then return end
         local priceCheckNote = plan.priceCheckNote
         addon.RefreshInventory(options)
@@ -878,7 +886,10 @@ Calculate = function(checkPrices)
         plan.priceCheckNote = priceCheckNote
         expanded, shoppingExpanded, specialtyExpanded = nil, nil, nil
         Render(false)
-    end)
+    end
+    RunCalculation(addon.PreparePlanOptions, selected, startSkill, target, compareCash, allowGreen, snapshot,
+        function(options) RunCalculation(PricesReady, options) end,
+        function(options) RunCalculation(Reprice, options) end)
 end
 
 local function TogglePriceSource()
@@ -1049,7 +1060,7 @@ local function CreatePurchaseBox()
 end
 
 OpenPurchase = function(step)
-    if not plan or not planOptions or calculating then return end
+    if not plan or not planOptions or calculating or addon.IsScanning() then return end
     local box = panel.purchaseBox
     box.selection = {step = step, plan = plan, options = planOptions, profession = profession, label = professionName}
     box.from:SetText(tostring(plan.start))
@@ -1265,23 +1276,30 @@ local function CreatePanel()
 
     panel.cashCard, panel.vendorCard, panel.netCard = CostCard(1), CostCard(2), CostCard(3)
 
-    panel.allItems = Button(panel, "All items", 88, 26, function()
+    local actions = CreateFrame("Frame", nil, panel)
+    actions:SetPoint("TOPLEFT", MAIN_X, -256)
+    actions:SetSize(LIST_WIDTH, 29)
+    actions:Hide()
+    panel.shoppingActions = actions
+
+    panel.allItems = Button(actions, "All items", 88, 26, function()
         if shoppingView ~= "all" then shoppingView = "all"; Render(true) end
     end)
-    panel.allItems:SetPoint("TOPLEFT", MAIN_X, -256)
-    panel.byStep = Button(panel, "By step", 82, 26, function()
+    panel.allItems:SetPoint("LEFT")
+    panel.byStep = Button(actions, "By step", 82, 26, function()
         if shoppingView ~= "steps" then shoppingView = "steps"; Render(true) end
     end)
     panel.byStep:SetPoint("LEFT", panel.allItems, "RIGHT", 4, 0)
-    panel.copy = Button(panel, "Copy list", 87, 29, CopyShopping)
-    panel.copy:SetPoint("TOPRIGHT", -36, -258)
-    panel.buyRange = Button(panel, "Shop skill range", 129, 29, function() OpenPurchase() end, true)
+    panel.copy = Button(actions, "Copy list", 87, 29, CopyShopping)
+    panel.copy:SetPoint("RIGHT")
+    panel.buyRange = Button(actions, "Shop skill range", 129, 29, function() OpenPurchase() end, true)
     panel.buyRange:SetPoint("RIGHT", panel.copy, "LEFT", -7, 0)
-    panel.reset = Button(panel, "Restore skipped", 125, 29, function()
+    panel.reset = Button(sidebar, "Restore skipped", 150, 29, function()
         excluded[profession] = nil
         Calculate()
     end)
-    panel.reset:SetPoint("TOPRIGHT", -36, -258)
+    panel.reset:SetPoint("BOTTOMLEFT", 12, 15)
+    panel.reset:Hide()
 
     local columns = Framed(panel, nil, INSET)
     columns:SetSize(LIST_WIDTH, 27)
@@ -1311,11 +1329,11 @@ local function CreatePanel()
         {"specialty", "Specializations", 143}, {"trainers", "Trainers", 105},
     }) do
         local key, caption, width = unpack(entry)
-        local button = CreateFrame("Button", addonName .. "PageTab" .. index, panel, "CharacterFrameTabButtonTemplate")
+        local button = CreateFrame("Button", addonName .. "PageTab" .. index, panel, "PanelTabButtonTemplate")
         button:SetID(index)
         button:SetText(caption)
         PanelTemplates_TabResize(button, 0, width)
-        if previousTab then button:SetPoint("LEFT", previousTab, "RIGHT", -13, 0)
+        if previousTab then button:SetPoint("LEFT", previousTab, "RIGHT", 12, 0)
         else button:SetPoint("TOPLEFT", panel.scroll, "BOTTOMLEFT", -3, -1) end
         button:SetScript("OnClick", function()
             if tab ~= key then tab = key; Render(true) end
