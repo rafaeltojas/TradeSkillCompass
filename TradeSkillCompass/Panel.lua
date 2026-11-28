@@ -1,4 +1,4 @@
-local _, addon = ...
+local addonName, addon = ...
 local panel, plan, planOptions
 local profession, professionName = 164, "Blacksmithing"
 local tab, expanded, compareCash, allowGreen = "route", nil, false, true
@@ -8,22 +8,19 @@ local Calculate, OpenPurchase
 local message, scanMessage, calculating, calculateAgain = nil, nil, false, false
 local overtimeRank, overtimePending
 
-local WIDTH, HEIGHT = 960, 644
+local WIDTH, HEIGHT = 960, 666
 local MAIN_X, LIST_WIDTH = 202, 722
 local TEXT_COLUMN, COUNT_OFFSET, PRICE_OFFSET, TOTAL_OFFSET = 104, -266, -139, -13
 local COLORS = {
-    background = {0.052, 0.062, 0.077},
-    surface = {0.083, 0.099, 0.121},
-    raised = {0.116, 0.137, 0.164},
-    border = {0.20, 0.23, 0.27},
-    gold = {0.93, 0.75, 0.46},
-    goldShade = {0.25, 0.20, 0.13},
-    ink = {0.12, 0.089, 0.048},
-    text = {0.94, 0.95, 0.97},
-    muted = {0.68, 0.73, 0.80},
-    quiet = {0.53, 0.59, 0.68},
+    surface = {0.088, 0.074, 0.060},
+    raised = {0.16, 0.125, 0.088},
+    gold = {1, 0.82, 0.35},
+    goldShade = {0.27, 0.20, 0.10},
+    text = {0.97, 0.94, 0.87},
+    muted = {0.80, 0.76, 0.67},
+    quiet = {0.57, 0.54, 0.47},
     teal = {0.51, 0.82, 0.75},
-    stripe = {0.096, 0.113, 0.139},
+    stripe = {0.12, 0.10, 0.078},
     alert = {0.95, 0.68, 0.44},
 }
 local AMOUNTS = {
@@ -96,43 +93,56 @@ local function Fill(parent, layer, color, inset)
     return texture
 end
 
-local function UpdateButton(button)
-    local background, border, text = COLORS.raised, COLORS.border, COLORS.text
-    if not button:IsEnabled() then
-        background, border, text = COLORS.surface, COLORS.border, COLORS.quiet
-    elseif button.primary then
-        background, border, text = COLORS.gold, COLORS.gold, COLORS.ink
-    elseif button.selected then
-        background, border, text = COLORS.goldShade, COLORS.gold, COLORS.gold
-    end
-    button.fill:SetColorTexture(unpack(background))
-    button.edge:SetColorTexture(unpack(border))
-    button.label:SetTextColor(unpack(text))
+local WINDOW = {
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+    tile = true, tileSize = 32, edgeSize = 24,
+    insets = {left = 5, right = 5, top = 5, bottom = 5},
+}
+local INSET = {
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 32, edgeSize = 12,
+    insets = {left = 3, right = 3, top = 3, bottom = 3},
+}
+
+local function Framed(parent, name, backdrop)
+    local frame = CreateFrame("Frame", name, parent, "BackdropTemplate")
+    frame:SetBackdrop(backdrop)
+    if backdrop == INSET then frame:SetBackdropBorderColor(0.66, 0.51, 0.30) end
+    return frame
 end
 
 local function Button(parent, title, width, height, click, primary)
-    local button = CreateFrame("Button", nil, parent)
+    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     button:SetSize(width, height)
-    button.primary = primary
-    button.edge = Fill(button, "BACKGROUND", COLORS.border)
-    button.fill = Fill(button, "BORDER", COLORS.raised, 1)
-    Fill(button, "HIGHLIGHT", {1, 1, 1, 0.11}, 1)
-    button.label = Label(button, "GameFontHighlight", width - 12)
-    button.label:SetPoint("CENTER")
-    button.label:SetJustifyH("CENTER")
-    button.label:SetWordWrap(false)
-    button:SetFontString(button.label)
+    button:SetNormalFontObject(primary and GameFontNormal or GameFontHighlight)
     button:SetText(title)
     button:SetScript("OnClick", click)
-    button:SetScript("OnEnable", UpdateButton)
-    button:SetScript("OnDisable", UpdateButton)
-    UpdateButton(button)
     return button
 end
 
 local function SetSelected(button, selected)
-    button.selected = selected
-    UpdateButton(button)
+    if selected and button:IsEnabled() then button:LockHighlight() else button:UnlockHighlight() end
+end
+
+local function CloseButton(parent, click)
+    local button = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
+    button:SetSize(32, 32)
+    button:SetScript("OnClick", click)
+    return button
+end
+
+local function FramedIcon(parent, texture, size, x)
+    local icon = parent:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(size, size)
+    icon:SetPoint("LEFT", x, 0)
+    icon:SetTexture(texture)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    local rim = parent:CreateTexture(nil, "OVERLAY")
+    rim:SetSize(size * 1.7, size * 1.7)
+    rim:SetPoint("CENTER", icon, "CENTER")
+    rim:SetTexture("Interface\\Buttons\\UI-Quickslot2")
 end
 
 local function AddHint(frame, title, detail)
@@ -236,7 +246,7 @@ local function SetCard(card, title, cost, metric)
     card.value:SetText(Money(cost, metric == "net"))
     card.value:SetTextColor(unpack(amount.color))
     card.fill:SetColorTexture(unpack(amount.fill))
-    card.accent:SetColorTexture(unpack(amount.color))
+    card:SetBackdropBorderColor(amount.color[1] * 0.75, amount.color[2] * 0.75, amount.color[3] * 0.75)
 end
 
 local function OvertimeRankForPlan()
@@ -303,10 +313,8 @@ local function UpdateHeader()
     panel.priceSource:SetText(usingAuctionator and "Source: Auctionator" or "Source: Compass")
     panel.priceSource:SetEnabled(addon.HasAuctionatorPriceAPI() and not scanning and not calculating and not shopping)
     SetSelected(panel.priceSource, usingAuctionator)
-    panel.scanButton.primary = not snapshot or scanning
     panel.scanButton:SetText(scanning and "Cancel Scan" or usingAuctionator and "Refresh Prices" or "Scan AH")
     panel.scanButton:SetEnabled(not usingAuctionator or (not calculating and not shopping))
-    UpdateButton(panel.scanButton)
     panel.scanStatus:SetText(scanMessage or "")
     local status, statusColor = PlanStatus()
     panel.status:SetText(status)
@@ -326,16 +334,17 @@ local function UpdateHeader()
     panel.reset:SetEnabled(not calculating)
     for id, button in pairs(panel.professions) do
         SetSelected(button, id == profession)
+        button.mark:SetShown(id == profession)
+        button.label:SetTextColor(unpack(id == profession and COLORS.gold or COLORS.text))
     end
     SetSelected(panel.netMode, not compareCash)
     SetSelected(panel.cashMode, compareCash)
     panel.copy:SetShown(tab == "shopping" and plan ~= nil)
     panel.buyRange:SetShown(tab == "shopping" and plan ~= nil)
     panel.buyRange:SetEnabled(not calculating and plan ~= nil and plan.reached > plan.start)
-    SetSelected(panel.routeTab, tab == "route")
-    SetSelected(panel.shoppingTab, tab == "shopping")
-    SetSelected(panel.specialtyTab, tab == "specialty")
-    SetSelected(panel.trainersTab, tab == "trainers")
+    for key, button in pairs(panel.tabs) do
+        if key == tab then PanelTemplates_SelectTab(button) else PanelTemplates_DeselectTab(button) end
+    end
     panel.allItems:SetShown(tab == "shopping" and plan ~= nil)
     panel.byStep:SetShown(tab == "shopping" and plan ~= nil)
     SetSelected(panel.allItems, shoppingView == "all")
@@ -371,9 +380,11 @@ local function AddLine(title, kind, data)
         row = CreateFrame("Button", nil, panel.content)
         row:SetWidth(LIST_WIDTH)
         row.fill = Fill(row, "BACKGROUND", COLORS.surface)
-        Fill(row, "HIGHLIGHT", {1, 1, 1, 0.08})
-        row.marker = Label(row, "GameFontHighlight", 14, COLORS.gold)
-        row.marker:SetPoint("LEFT", 14, 0)
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        row:GetHighlightTexture():SetAlpha(0.35)
+        row.marker = row:CreateTexture(nil, "ARTWORK")
+        row.marker:SetSize(16, 16)
+        row.marker:SetPoint("LEFT", 12, 0)
         row.range = Label(row, "GameFontHighlightSmall", 64, COLORS.gold)
         row.range:SetPoint("LEFT", 36, 0)
         row.range:SetWordWrap(false)
@@ -432,7 +443,9 @@ local function AddLine(title, kind, data)
     row.offset = panel.contentHeight
     panel.contentHeight = panel.contentHeight + height + (isStep and 3 or 1)
 
-    row.marker:SetText(data.open and "−" or "+")
+    if isStep then
+        row.marker:SetTexture(data.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+    end
     row.marker:SetShown(isStep)
     row.range:SetText(data.range or "")
     row.range:SetShown(data.range ~= nil)
@@ -724,6 +737,10 @@ end
 Render = function(reset)
     if not panel then return end
     local previous = reset and 0 or panel.scroll:GetVerticalScroll()
+    local hasTools = tab == "shopping" and plan or tab == "route" and excluded[profession] and next(excluded[profession])
+    local top = hasTools and -292 or -252
+    panel.columns.frame:SetPoint("TOPLEFT", MAIN_X, top)
+    panel.scroll:SetPoint("TOPLEFT", MAIN_X, top - 28)
     panel.lineCount, panel.contentHeight = 0, 0
     panel.shoppingGroups = nil
     panel.stepOffsets = {}
@@ -873,11 +890,10 @@ local function TogglePriceSource()
 end
 
 local function Edit(parent, value, x, y)
-    local input = CreateFrame("EditBox", nil, parent)
+    local input = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     input:SetSize(56, 30)
     input:SetPoint("TOPLEFT", x, y)
-    Fill(input, "BACKGROUND", COLORS.border)
-    Fill(input, "BORDER", COLORS.background, 1)
+    input:SetTextInsets(5, 5, 0, 0)
     input:SetFontObject(GameFontHighlight)
     input:SetJustifyH("CENTER")
     input:SetAutoFocus(false)
@@ -903,27 +919,37 @@ local function SelectProfession(id, label)
     if addon.GetPriceSnapshot() or addon.UsingAuctionatorPrices() then Calculate() end
 end
 
+local function DialogTitle(parent, text)
+    local plaque = parent:CreateTexture(nil, "ARTWORK")
+    plaque:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+    plaque:SetSize(312, 60)
+    plaque:SetPoint("TOP", 0, 6)
+    local title = Label(parent, "GameFontNormalLarge", 260, COLORS.gold)
+    title:SetPoint("TOP", 0, -12)
+    title:SetJustifyH("CENTER")
+    title:SetText(text)
+end
+
 local function CreateCopyBox()
-    local popup = CreateFrame("Frame", "TradeSkillCompassCopyBox", panel)
+    local popup = Framed(panel, "TradeSkillCompassCopyBox", WINDOW)
     popup:SetSize(626, 362)
     popup:SetPoint("CENTER")
     popup:SetFrameStrata("FULLSCREEN_DIALOG")
     popup:EnableMouse(true)
-    Fill(popup, "BACKGROUND", COLORS.border)
-    Fill(popup, "BORDER", COLORS.surface, 1)
-    local title = Label(popup, "GameFontNormalLarge", 350, COLORS.gold)
-    title:SetPoint("TOPLEFT", 18, -15)
-    title:SetText("Copy shopping list")
+    DialogTitle(popup, "Copy shopping list")
     local hint = Label(popup, "GameFontHighlightSmall", 350, COLORS.muted)
-    hint:SetPoint("TOPLEFT", 18, -39)
+    hint:SetPoint("TOPLEFT", 22, -45)
     hint:SetText("Press Ctrl+C to copy the selected text.")
-    local close = Button(popup, "×", 30, 30, function() popup:Hide() end)
-    close:SetPoint("TOPRIGHT", -13, -13)
-    local scroll = CreateFrame("ScrollFrame", nil, popup, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 18, -63)
-    scroll:SetPoint("BOTTOMRIGHT", -32, 16)
+    local close = CloseButton(popup, function() popup:Hide() end)
+    close:SetPoint("TOPRIGHT", -5, -5)
+    local inset = Framed(popup, nil, INSET)
+    inset:SetPoint("TOPLEFT", 16, -64)
+    inset:SetPoint("BOTTOMRIGHT", -16, 14)
+    local scroll = CreateFrame("ScrollFrame", nil, inset, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 8, -6)
+    scroll:SetPoint("BOTTOMRIGHT", -25, 6)
     local edit = CreateFrame("EditBox", nil, scroll)
-    edit:SetSize(570, 283)
+    edit:SetSize(560, 265)
     edit:SetPoint("TOPLEFT", scroll, "TOPLEFT")
     edit:SetMultiLine(true)
     edit:SetFontObject(GameFontHighlightSmall)
@@ -963,14 +989,10 @@ local function CreatePurchaseBox()
     cover:EnableMouse(true)
     Fill(cover, "BACKGROUND", {0, 0, 0, 0.65})
 
-    local box = CreateFrame("Frame", nil, cover)
+    local box = Framed(cover, nil, WINDOW)
     box:SetSize(558, 266)
     box:SetPoint("CENTER")
-    Fill(box, "BACKGROUND", COLORS.border)
-    Fill(box, "BORDER", COLORS.surface, 1)
-    local title = Label(box, "GameFontNormalLarge", 490, COLORS.gold)
-    title:SetPoint("TOPLEFT", 18, -17)
-    title:SetText("Buy from Auction House")
+    DialogTitle(box, "Buy from Auction House")
     box.scope = Label(box, "GameFontHighlight", 520, COLORS.text)
     box.scope:SetPoint("TOPLEFT", 18, -47)
     box.progress = Label(box, "GameFontHighlightSmall", 520, COLORS.muted)
@@ -1011,10 +1033,10 @@ local function CreatePurchaseBox()
     box.to:SetScript("OnEnterPressed", SearchSelection)
     box.from:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box) end)
     box.to:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box) end)
-    box.close = Button(box, "×", 29, 29, function()
+    box.close = CloseButton(box, function()
         if addon.ClosePurchaseQueue() then cover:Hide() end
     end)
-    box.close:SetPoint("TOPRIGHT", -12, -12)
+    box.close:SetPoint("TOPRIGHT", -5, -5)
     box.search = Button(box, "Find listings", 156, 32, SearchSelection, true)
     box.search:SetPoint("BOTTOMRIGHT", -18, 16)
     box.action = Button(box, "Confirm purchase", 156, 32, addon.ActOnPurchase, true)
@@ -1082,15 +1104,11 @@ end
 
 local CARD_WIDTH = (LIST_WIDTH - 16) / 3
 local function CostCard(column)
-    local card = CreateFrame("Frame", nil, panel)
+    local card = Framed(panel, nil, INSET)
     card:SetSize(CARD_WIDTH, 60)
     card:SetPoint("TOPLEFT", MAIN_X + (column - 1) * (CARD_WIDTH + 8), -183)
-    Fill(card, "BACKGROUND", COLORS.border)
-    card.fill = Fill(card, "BORDER", COLORS.surface, 1)
-    card.accent = card:CreateTexture(nil, "ARTWORK")
-    card.accent:SetPoint("TOPLEFT", 1, -1)
-    card.accent:SetPoint("BOTTOMLEFT", 1, 1)
-    card.accent:SetWidth(3)
+    card.fill = Fill(card, "ARTWORK", COLORS.surface, 5)
+    card.fill:SetAlpha(0.75)
     card.label = Label(card, "GameFontHighlightSmall", CARD_WIDTH - 27, COLORS.muted)
     card.label:SetPoint("TOPLEFT", 15, -10)
     card.value = Label(card, "GameFontNormalLarge", CARD_WIDTH - 27, COLORS.text)
@@ -1105,7 +1123,7 @@ local function FieldLabel(title, x)
 end
 
 local function CreatePanel()
-    panel = CreateFrame("Frame", "TradeSkillCompassPanel", UIParent)
+    panel = Framed(UIParent, "TradeSkillCompassPanel", WINDOW)
     panel:SetSize(WIDTH, HEIGHT)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
@@ -1113,30 +1131,22 @@ local function CreatePanel()
     panel:SetMovable(true)
     panel:EnableMouse(true)
     table.insert(UISpecialFrames, panel:GetName())
-    Fill(panel, "BACKGROUND", COLORS.border)
-    Fill(panel, "BORDER", COLORS.background, 1)
-
-    local header = CreateFrame("Frame", nil, panel)
-    header:SetPoint("TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(69)
+    local header = Framed(panel, nil, INSET)
+    header:SetPoint("TOPLEFT", 9, -9)
+    header:SetPoint("TOPRIGHT", -9, -9)
+    header:SetHeight(62)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function() panel:StartMoving() end)
     header:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
-    Fill(header, "BACKGROUND", COLORS.surface)
-    local accent = header:CreateTexture(nil, "ARTWORK")
-    accent:SetPoint("TOPLEFT")
-    accent:SetPoint("TOPRIGHT")
-    accent:SetHeight(2)
-    accent:SetColorTexture(unpack(COLORS.gold))
+    FramedIcon(header, "Interface\\AddOns\\" .. addonName .. "\\CompassIcon", 39, 14)
 
     local title = Label(header, "GameFontNormalLarge", 280, COLORS.gold)
-    title:SetPoint("TOPLEFT", 21, -14)
+    title:SetPoint("TOPLEFT", 66, -12)
     title:SetText("TradeSkill Compass")
-    panel.scanInfo = Label(header, "GameFontHighlightSmall", 335, COLORS.muted)
-    panel.scanInfo:SetPoint("TOPLEFT", 22, -43)
-    panel.scanStatus = Label(header, "GameFontHighlightSmall", 252, COLORS.muted)
+    panel.scanInfo = Label(header, "GameFontHighlightSmall", 302, COLORS.muted)
+    panel.scanInfo:SetPoint("TOPLEFT", 67, -36)
+    panel.scanStatus = Label(header, "GameFontHighlightSmall", 222, COLORS.muted)
     panel.scanStatus:SetPoint("RIGHT", -341, 0)
     panel.scanStatus:SetJustifyH("RIGHT")
     panel.priceSource = Button(header, "Source: Compass", 148, 32, TogglePriceSource)
@@ -1147,35 +1157,36 @@ local function CreatePanel()
     end, true)
     panel.scanButton:SetPoint("RIGHT", -50, 0)
     AddHint(panel.scanButton, "Refresh auction prices", "Scan at the Auction House in Compass mode. In Auctionator mode, read saved prices without starting a scan.")
-    local close = Button(header, "×", 29, 32, function() panel:Hide() end)
-    close:SetPoint("RIGHT", -13, 0)
+    local close = CloseButton(header, function() panel:Hide() end)
+    close:SetPoint("RIGHT", -8, 0)
 
-    local sidebar = CreateFrame("Frame", nil, panel)
+    local sidebar = Framed(panel, nil, INSET)
     sidebar:SetPoint("TOPLEFT", 16, -86)
     sidebar:SetPoint("BOTTOMLEFT", 16, 16)
     sidebar:SetWidth(174)
-    Fill(sidebar, "BACKGROUND", COLORS.border)
-    Fill(sidebar, "BORDER", COLORS.surface, 1)
-    local professionsLabel = Label(sidebar, "GameFontNormal", 149, COLORS.muted)
+    local professionsLabel = Label(sidebar, "GameFontNormal", 149, COLORS.gold)
     professionsLabel:SetPoint("TOPLEFT", 13, -14)
     professionsLabel:SetText("Professions")
     panel.professions = {}
     for index, entry in ipairs(addon.professions) do
         local id, name = unpack(entry)
-        local button = Button(sidebar, name, 150, 33, function()
+        local button = CreateFrame("Button", nil, sidebar)
+        button:SetSize(158, 36)
+        button:SetPoint("TOPLEFT", 8, -37 - (index - 1) * 39)
+        button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        button:GetHighlightTexture():SetAlpha(0.6)
+        button.mark = button:CreateTexture(nil, "ARTWORK")
+        button.mark:SetSize(2, 24)
+        button.mark:SetPoint("LEFT", 1, 0)
+        button.mark:SetColorTexture(unpack(COLORS.gold))
+        button.label = Label(button, "GameFontHighlight", 110)
+        button.label:SetPoint("LEFT", 43, 0)
+        button.label:SetText(name)
+        local texture = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(addon.professionSpells[id])
+        FramedIcon(button, texture or 134400, 24, 10)
+        button:SetScript("OnClick", function()
             if profession ~= id then SelectProfession(id, name) end
         end)
-        button:SetPoint("TOPLEFT", 12, -42 - (index - 1) * 39)
-        button.label:ClearAllPoints()
-        button.label:SetPoint("LEFT", 36, 0)
-        button.label:SetWidth(109)
-        button.label:SetJustifyH("LEFT")
-        local icon = button:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(19, 19)
-        icon:SetPoint("LEFT", 9, 0)
-        local texture = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(addon.professionSpells[id])
-        icon:SetTexture(texture or 134400)
-        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         panel.professions[id] = button
     end
     local disenchant = CreateFrame("CheckButton", nil, sidebar, "UICheckButtonTemplate")
@@ -1206,7 +1217,7 @@ local function CreatePanel()
     stationLabel:SetText("Use shared stations")
     AddHint(useStations, "Use shared stations", "Include recipes that need a station another player can place before you reach its skill requirement. Check station access before buying materials.")
 
-    panel.professionName = Label(panel, "GameFontNormalLarge", 450, COLORS.text)
+    panel.professionName = Label(panel, "GameFontNormalLarge", 450, COLORS.gold)
     panel.professionName:SetPoint("TOPLEFT", MAIN_X, -86)
     panel.overtime = Button(panel, "Working Overtime", 241, 27, function()
         TradeSkillCompassCharacterDB.includeWorkingOvertime = TradeSkillCompassCharacterDB.includeWorkingOvertime == false
@@ -1254,27 +1265,11 @@ local function CreatePanel()
 
     panel.cashCard, panel.vendorCard, panel.netCard = CostCard(1), CostCard(2), CostCard(3)
 
-    panel.routeTab = Button(panel, "Route", 64, 29, function()
-        if tab ~= "route" then tab = "route"; Render(true) end
-    end)
-    panel.routeTab:SetPoint("TOPLEFT", MAIN_X, -258)
-    panel.shoppingTab = Button(panel, "Shopping List", 94, 29, function()
-        if tab ~= "shopping" then tab = "shopping"; Render(true) end
-    end)
-    panel.shoppingTab:SetPoint("LEFT", panel.routeTab, "RIGHT", 6, 0)
-    panel.specialtyTab = Button(panel, "Specializations", 106, 29, function()
-        if tab ~= "specialty" then tab = "specialty"; Render(true) end
-    end)
-    panel.specialtyTab:SetPoint("LEFT", panel.shoppingTab, "RIGHT", 6, 0)
-    panel.trainersTab = Button(panel, "Trainers", 68, 29, function()
-        if tab ~= "trainers" then tab = "trainers"; Render(true) end
-    end)
-    panel.trainersTab:SetPoint("LEFT", panel.specialtyTab, "RIGHT", 6, 0)
-    panel.allItems = Button(panel, "All items", 64, 25, function()
+    panel.allItems = Button(panel, "All items", 88, 26, function()
         if shoppingView ~= "all" then shoppingView = "all"; Render(true) end
     end)
-    panel.allItems:SetPoint("LEFT", panel.trainersTab, "RIGHT", 8, 0)
-    panel.byStep = Button(panel, "By step", 60, 25, function()
+    panel.allItems:SetPoint("TOPLEFT", MAIN_X, -256)
+    panel.byStep = Button(panel, "By step", 82, 26, function()
         if shoppingView ~= "steps" then shoppingView = "steps"; Render(true) end
     end)
     panel.byStep:SetPoint("LEFT", panel.allItems, "RIGHT", 4, 0)
@@ -1288,11 +1283,8 @@ local function CreatePanel()
     end)
     panel.reset:SetPoint("TOPRIGHT", -36, -258)
 
-    local columns = CreateFrame("Frame", nil, panel)
+    local columns = Framed(panel, nil, INSET)
     columns:SetSize(LIST_WIDTH, 27)
-    columns:SetPoint("TOPLEFT", MAIN_X, -299)
-    Fill(columns, "BACKGROUND", COLORS.border)
-    Fill(columns, "BORDER", COLORS.surface, 1)
     panel.columns = {
         frame = columns,
         skill = Label(columns, "GameFontHighlightSmall", 64, COLORS.muted),
@@ -1304,14 +1296,32 @@ local function CreatePanel()
     panel.columns.skill:SetPoint("LEFT", 36, 0)
     panel.columns.skill:SetText("Skill")
     panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-    panel.scroll:SetPoint("TOPLEFT", MAIN_X, -327)
-    panel.scroll:SetPoint("BOTTOMRIGHT", -36, 49)
-    Fill(panel.scroll, "BACKGROUND", COLORS.surface)
+    panel.scroll:SetPoint("BOTTOMRIGHT", -36, 77)
+    Fill(panel.scroll, "BACKGROUND", COLORS.surface):SetAlpha(0.88)
     panel.content = CreateFrame("Frame", nil, panel.scroll)
     panel.content:SetSize(LIST_WIDTH, 1)
     panel.content:SetPoint("TOPLEFT", panel.scroll, "TOPLEFT")
     panel.scroll:SetScrollChild(panel.content)
     panel.rows = {}
+
+    local previousTab
+    panel.tabs = {}
+    for index, entry in ipairs({
+        {"route", "Route", 98}, {"shopping", "Shopping List", 130},
+        {"specialty", "Specializations", 143}, {"trainers", "Trainers", 105},
+    }) do
+        local key, caption, width = unpack(entry)
+        local button = CreateFrame("Button", addonName .. "PageTab" .. index, panel, "CharacterFrameTabButtonTemplate")
+        button:SetID(index)
+        button:SetText(caption)
+        PanelTemplates_TabResize(button, 0, width)
+        if previousTab then button:SetPoint("LEFT", previousTab, "RIGHT", -13, 0)
+        else button:SetPoint("TOPLEFT", panel.scroll, "BOTTOMLEFT", -3, -1) end
+        button:SetScript("OnClick", function()
+            if tab ~= key then tab = key; Render(true) end
+        end)
+        panel.tabs[key], previousTab = button, button
+    end
 
     panel.empty = CreateFrame("Frame", nil, panel)
     panel.empty:SetSize(490, 76)
@@ -1323,7 +1333,7 @@ local function CreatePanel()
     panel.emptyHint:SetPoint("TOP", 0, -36)
     panel.emptyHint:SetJustifyH("CENTER")
     panel.status = Label(panel, "GameFontHighlightSmall", LIST_WIDTH, COLORS.muted)
-    panel.status:SetPoint("TOPLEFT", panel.scroll, "BOTTOMLEFT", 0, -10)
+    panel.status:SetPoint("BOTTOMLEFT", MAIN_X, 13)
 
     CreateCopyBox()
     CreatePurchaseBox()
