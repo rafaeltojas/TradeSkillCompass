@@ -533,6 +533,20 @@ local function ShowEssenceConversions(scope, indent)
     end
 end
 
+local function EachTrainingFee(step, show)
+    if step.trainingRank and step.training then show("Rank training", step.training) end
+    for _, lesson in ipairs(step.lessons or {}) do
+        local label = lesson.fee == nil and "Trainer fee unavailable" or lesson.source
+        show(label .. " · " .. lesson.name, lesson.fee)
+    end
+end
+
+local function ShowTrainingFees(step)
+    EachTrainingFee(step, function(label, fee)
+        AddLine(label, "detail", {indent = TEXT_COLUMN, total = fee, metric = "training"})
+    end)
+end
+
 local function ShowRoute()
     if #plan.steps == 0 then
         AddLine(("No eligible recipe with complete prices at skill %d."):format(plan.start), "detail")
@@ -549,9 +563,10 @@ local function ShowRoute()
         })
         if open then
             AddRecipePurchase(step)
-            if step.detail and not step.trainingRank then
-                AddLine(step.detail, "detail", {indent = TEXT_COLUMN, total = step.training, metric = "training"})
+            if step.detail and not step.trainingRank and not (step.detail == "Trainer" and step.lessons) then
+                AddLine(step.detail, "detail", {indent = TEXT_COLUMN})
             end
+            ShowTrainingFees(step)
             for id, count in pairs(step.components) do
                 AddLine(("Make %d × %s as components"):format(count, addon.recipeByID[id].name),
                     "detail", {indent = TEXT_COLUMN})
@@ -693,9 +708,8 @@ local function ShowShopping()
         })
         if open then
             AddRecipePurchase(step)
-            if step.training and step.training > 0 then
-                AddLine("Training fee", "detail", {total = step.training, metric = "training", indent = TEXT_COLUMN})
-            elseif not next(step.buys) then
+            ShowTrainingFees(step)
+            if not step.lessons and not step.training and not next(step.buys) then
                 AddLine("No purchases required for this step.", "detail", {indent = TEXT_COLUMN})
             end
             ShowGroups(GroupPurchases(step.buys), TEXT_COLUMN)
@@ -804,7 +818,7 @@ local function CopyShopping()
         lines[#lines + 1] = "\n" .. StepRange(step) .. " · " .. StepTitle(step) .. " · " .. Money(step.gross)
         local stepRequirement = RequirementNote(step.requirements)
         if stepRequirement then lines[#lines + 1] = "  " .. stepRequirement end
-        if step.training and step.training > 0 then AddHeading("Training fee", step.training) end
+        EachTrainingFee(step, AddHeading)
         WriteGroups(GroupPurchases(step.buys), AddHeading, AddPurchase)
     end
     panel.copyBox:Show()

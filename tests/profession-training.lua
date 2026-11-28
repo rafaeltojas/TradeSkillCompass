@@ -1,6 +1,6 @@
 -- Run with Lua 5.1 from the installed addon directory.
 local addon = {}
-for _, file in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "Catalog", "Planner"}) do
+for _, file in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "Catalog", "TrainerFees", "Planner"}) do
     assert(loadfile(file .. ".lua"))("TradeSkillCompass", addon)
 end
 

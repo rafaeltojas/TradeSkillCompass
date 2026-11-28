@@ -1,6 +1,6 @@
 -- Run with Lua 5.1 from the TradeSkillCompass directory.
 local addon = {}
-for _, name in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "Catalog", "Planner"}) do
+for _, name in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "Catalog", "TrainerFees", "Planner"}) do
     assert(loadfile(name..".lua"))("TradeSkillCompass", addon)
 end
 local function yes() return true end

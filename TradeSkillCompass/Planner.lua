@@ -113,6 +113,34 @@ function Context:CanMake(recipe, skill)
         and (self.options.known(recipe) or not recipe.book and (recipe.source == "starter" or recipe.source == "trainer"))
 end
 
+function Context:TrainerPrice(recipe)
+    if recipe.source ~= "trainer" then return end
+    local observed = self.options.trainerFees and self.options.trainerFees[recipe.id]
+    if observed ~= nil then return observed, "Trainer quote" end
+    return addon.trainerPrices[recipe.id], "Reference trainer fee"
+end
+
+function Context:ComponentFee(recipe)
+    if self.paidFees[recipe.id] or self.options.known(recipe) then return 0 end
+    return self:TrainerPrice(recipe) or 0
+end
+
+function Context:PayTrainer(row, recipe)
+    if recipe.source ~= "trainer" or self.paidFees[recipe.id] or self.options.known(recipe) then return end
+    self.paidFees[recipe.id] = true
+    local fee, source = self:TrainerPrice(recipe)
+    row.lessons = row.lessons or {}
+    row.lessons[#row.lessons + 1] = {name = recipe.name, fee = fee, source = source}
+    if fee == nil then
+        row.unknownFee = true
+        row.unknownFees = (row.unknownFees or 0) + 1
+    else
+        row.training = (row.training or 0) + fee
+        row.gross = row.gross + fee
+        if fee > 0 then self.supplyCache = {} end
+    end
+end
+
 -- With unit-price tiers, replacing the next batch saves progressively less.
 -- A final batch with surplus has to be tested separately.
 local function CheapestBatches(quantity, yield, limit, costAt)
@@ -137,7 +165,13 @@ function Context:SmeltSplit(item, quantity, recipe, reagent, count, extra, spent
             spent and spent[reagent])
         return bars.cost + ore.cost + MISSING_COST * (bars.missing + ore.missing * recipe.yield / count)
     end
-    return CheapestBatches(quantity, recipe.yield, Ceil(quantity / recipe.yield), Cost)
+    local casts, total = CheapestBatches(quantity, recipe.yield, Ceil(quantity / recipe.yield), Cost)
+    if casts > 0 then
+        total = total + self:ComponentFee(recipe)
+        local direct = Cost(0)
+        if direct <= total then return 0, direct end
+    end
+    return casts, total
 end
 
 -- Optimize all demand for a family together. Positive batches combine three
@@ -199,18 +233,24 @@ function Context:EssenceCraftCost(lesser, perL, perG, crafts)
     if cost < MISSING_COST * (l + g) then return cost / count end
 end
 
-function Context:Supply(item, skill)
+function Context:Supply(item, skill, needed)
     local atSkill = self.supplyCache[skill]
     if not atSkill then
         atSkill = {}
         self.supplyCache[skill] = atSkill
     end
     local cached = atSkill[item]
-    if cached ~= nil then return cached or nil end
-    local quantity = self.volume[item] or 1
+    if not needed and cached ~= nil then return cached or nil end
+    local quantity = needed or self.volume[item] or 1
     local bags, bank = self:Owned(item)
-    local toSource = math.max(0, quantity - bags - bank)
-    local direct = self:DirectPrice(item, quantity)
+    local toSource = needed or math.max(0, quantity - bags - bank)
+    local direct
+    if needed then
+        local buy = self:Buy(item, needed, false, self.spent[item])
+        if buy.missing < needed then direct = (buy.cost + buy.missing * MISSING_COST) / needed end
+    else
+        direct = self:DirectPrice(item, quantity)
+    end
     local quote = direct and {cost = direct}
     if self.resolving[item] then return quote end
     self.resolving[item] = true
@@ -229,13 +269,14 @@ function Context:Supply(item, skill)
                 cost = self:Materials(recipe.mats, skill)
             end
             if cost then
-                local unit = cost / recipe.yield * toSource / quantity
+                local fee = toSource > 0 and self:ComponentFee(recipe) or 0
+                local unit = (cost / recipe.yield * toSource + fee) / quantity
                 if not quote or unit < quote.cost then quote = {cost = unit, source = "Craft", recipe = recipe} end
             end
         end
     end
     self.resolving[item] = nil
-    atSkill[item] = quote or false
+    if not needed then atSkill[item] = quote or false end
     return quote
 end
 
@@ -272,7 +313,7 @@ function Context:Unlock(recipe, previewSpecialty)
         return self:DirectPrice(recipe.book, 1, true)
     end
     if recipe.source == "trainer" or recipe.source == "starter" then
-        return self.options.trainerFees[recipe.id] or 0
+        return self:TrainerPrice(recipe) or 0
     end
     return nil
 end
@@ -321,7 +362,7 @@ end
 local function NewContext(profession, options, volume)
     return setmetatable({
         profession = profession, options = options, supplyCache = {}, resolving = {},
-        volume = volume or {}, demand = {}, spent = {}, ownedSpent = {}, outputValues = {},
+        volume = volume or {}, demand = {}, spent = {}, ownedSpent = {}, outputValues = {}, paidFees = {},
         essencePrices = {}, essenceNeeds = {},
         -- The server's formula is unconfirmed. Estimate the perk as a relative increase.
         skillUpMultiplier = 1 + addon.WorkingOvertimePercent(options.workingOvertimeRank) / 100,
@@ -476,7 +517,7 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
         BuyDirect(context, row, item, quantity, isBook)
         return
     end
-    local quote = context:Supply(item, skill)
+    local quote = context:Supply(item, skill, quantity)
     local recipe = quote and quote.recipe
     local casts = recipe and Ceil(quantity / recipe.yield) or 0
     for _, smelt in ipairs(addon.components[item] or {}) do
@@ -497,6 +538,7 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
     local produced = casts * recipe.yield
     if produced < quantity then BuyDirect(context, row, item, quantity - produced) end
     row.components[recipe.id] = (row.components[recipe.id] or 0) + casts
+    context:PayTrainer(row, recipe)
     context.resolving[item] = true
     for reagent, count in pairs(recipe.mats) do
         Spend(context, row, pool, reagent, count * casts, skill)
@@ -561,10 +603,7 @@ local function SpendUnlock(context, row, pool, recipe, trained, skill)
     elseif recipe.book then
         row.detail = "Learn the plan you already own."
     else
-        local fee = context.options.trainerFees[recipe.id]
-        row.gross = row.gross + (fee or 0)
-        row.training = fee
-        row.unknownFee = recipe.source == "trainer" and fee == nil
+        context:PayTrainer(row, recipe)
     end
 end
 
@@ -608,7 +647,7 @@ local function AddEntry(output, row)
     end
     output.gross = output.gross + row.gross
     output.missing = output.missing + (row.missing or 0)
-    if row.unknownFee then output.unknownFees = output.unknownFees + 1 end
+    output.unknownFees = output.unknownFees + (row.unknownFees or 0)
 end
 
 local function NewStep(from, to)

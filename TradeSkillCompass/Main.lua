@@ -245,7 +245,7 @@ local function CaptureTrainer()
         local price = GetTrainerServiceCost(index)
         if price and price > 0 then
             local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(index)
-            local id = link and tonumber(link:match("spell:(%d+)"))
+            local id = link and tonumber(link:match("spell:(%d+)") or link:match("enchant:(%d+)"))
             if id and addon.recipeByID[id] then
                 TradeSkillCompassCharacterDB.trainerFees[id] = price
             end
@@ -360,7 +360,10 @@ function addon.PreparePlanOptions(profession, startSkill, target, cash, green, s
         includeDisenchant = TradeSkillCompassCharacterDB.includeDisenchant == true and addon.GetSkill(333) > 0,
         hasSpecialtyRange = target >= 250, disenchant = {}, outputBinding = {},
         pendingValues = 0, unavailableValues = 0,
-        known = function(recipe) return known[recipe.id] or IsKnownSpell(recipe.id) end,
+        known = function(recipe)
+            local learned = recipe.profession ~= profession and TradeSkillCompassCharacterDB.known[recipe.profession] or known
+            return learned[recipe.id] or IsKnownSpell(recipe.id)
+        end,
         hasSpec = function(spec)
             if hasSpec[spec] == nil then hasSpec[spec] = IsKnownSpell(spec) and true or false end
             return hasSpec[spec]

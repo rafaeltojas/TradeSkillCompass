@@ -36,7 +36,7 @@ C_AuctionHouse = {
     GetItemKeyInfo = function() return {isCommodity = false} end, SendSearchQuery = noop,
     StartCommoditiesPurchase = noop, PlaceBid = function(id, price) bids[#bids + 1] = {id, price} end,
 }
-for _, file in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "Catalog", "Planner", "MarketDepth", "Purchasing"}) do
+for _, file in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "Catalog", "TrainerFees", "Planner", "MarketDepth", "Purchasing"}) do
     assert(loadfile(file .. ".lua"))("TradeSkillCompass", addon)
 end
 addon.IsScanning, addon.MarkAuctionHouseStockChanged = no, noop
