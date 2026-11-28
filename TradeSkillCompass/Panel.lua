@@ -497,6 +497,42 @@ local function CraftCount(step)
     return (step.chance == 1 and "" or "~") .. step.crafts
 end
 
+local function ComponentNote(step, expandedStep)
+    local lines = {}
+    if step.keep then
+        lines[#lines + 1] = ("Keep %d × %s for later steps."):format(step.keep, Name(step.recipe.output))
+    end
+    if step.laterCrafts then
+        lines[#lines + 1] = ("%d crafts in total (%d here + %d later)."):format(
+            step.crafts + step.laterCrafts, step.crafts, step.laterCrafts)
+    end
+    local uses, makes = {}, {}
+    for item, quantity in pairs(step.fromEarlier or {}) do
+        uses[#uses + 1] = ("%d × %s"):format(quantity, Name(item))
+    end
+    for id, casts in pairs(step.components or {}) do
+        local recipe = addon.recipeByID[id]
+        local text = ("%d × %s"):format(casts * recipe.yield, recipe.name)
+        if recipe.yield > 1 then text = ("%s (%d crafts)"):format(text, casts) end
+        makes[#makes + 1] = text
+    end
+    if not expandedStep and #uses + #makes > 2 then
+        lines[#lines + 1] = "Expand to see which components to keep or make."
+    else
+        table.sort(uses)
+        table.sort(makes)
+        if #uses > 0 then lines[#lines + 1] = "Use from earlier steps · " .. table.concat(uses, ", ") end
+        if #makes > 0 then lines[#lines + 1] = "Make first · " .. table.concat(makes, ", ") end
+    end
+    if #lines > 0 then return table.concat(lines, "\n") end
+end
+
+local function StepNote(step, requirement, open)
+    local components = ComponentNote(step, open)
+    if requirement and components then return requirement .. "\n" .. components end
+    return requirement or components
+end
+
 local function AddRecipePurchase(step)
     if not step.recipe then return end
     AddLine("Shop this recipe", "option", {
@@ -559,7 +595,8 @@ local function ShowRoute()
         AddLine(step.name, "step", {
             range = StepRange(step), quantity = CraftCount(step), price = step.gross,
             total = step.returned - step.gross, metric = "net", open = open,
-            note = step.trainingRank and step.detail or requirement, warning = step.trainingRank or requirement ~= nil,
+            note = StepNote(step, step.trainingRank and step.detail or requirement, open),
+            warning = step.trainingRank or requirement ~= nil,
             action = function(row) ToggleStep(index, row) end,
         })
         if open then
@@ -568,10 +605,6 @@ local function ShowRoute()
                 AddLine(step.detail, "detail", {indent = TEXT_COLUMN})
             end
             ShowTrainingFees(step)
-            for id, count in pairs(step.components) do
-                AddLine(("Make %d × %s as components"):format(count, addon.recipeByID[id].name),
-                    "detail", {indent = TEXT_COLUMN})
-            end
             ShowEssenceConversions(step, TEXT_COLUMN)
             for _, purchase in ipairs(SortedPurchases(step.buys)) do AddPurchaseLine(purchase, TEXT_COLUMN) end
             if not step.preparation then
@@ -704,7 +737,7 @@ local function ShowShopping()
         panel.stepOffsets[index] = panel.contentHeight
         AddLine(StepTitle(step), "step", {
             range = StepRange(step), total = step.gross, metric = "cash", open = open,
-            note = requirement, warning = requirement ~= nil,
+            note = StepNote(step, requirement, open), warning = requirement ~= nil,
             action = function(row) ToggleStep(index, row) end,
         })
         if open then
@@ -817,8 +850,8 @@ local function CopyShopping()
     WriteGroups(groups, AddHeading, AddPurchase)
     for _, step in ipairs(plan.steps) do
         lines[#lines + 1] = "\n" .. StepRange(step) .. " · " .. StepTitle(step) .. " · " .. Money(step.gross)
-        local stepRequirement = RequirementNote(step.requirements)
-        if stepRequirement then lines[#lines + 1] = "  " .. stepRequirement end
+        local note = StepNote(step, RequirementNote(step.requirements), true)
+        if note then lines[#lines + 1] = "  " .. note end
         EachTrainingFee(step, AddHeading)
         WriteGroups(GroupPurchases(step.buys), AddHeading, AddPurchase)
     end
@@ -988,7 +1021,9 @@ end
 local function UpdatePurchaseWarning(box)
     if not box.selection then return end
     local from, to = PurchaseRange(box)
-    box.requirement = from and to and from < to and RequirementNote(addon.GetRouteRequirements(box.selection.plan, from, to))
+    local step = box.selection.step
+    box.requirement = from and to and from < to and RequirementNote(
+        step and step.requirements or addon.GetRouteRequirements(box.selection.plan, from, to))
     SetPurchaseStatus(box, box.requirement and "Check these requirements before buying materials."
         or "Check your bags and bank, then find Auction House listings for the remaining items.")
 end
@@ -1027,7 +1062,8 @@ local function CreatePurchaseBox()
         local selection = box.selection
         local from, to = PurchaseRange(box)
         addon.RefreshInventory(selection.options)
-        local buys, errorText, requirements = addon.PlanPurchases(selection.profession, selection.plan, from, to, selection.options)
+        local buys, errorText, requirements = addon.PlanPurchases(selection.profession, selection.plan,
+            from, to, selection.options, selection.step)
         if not buys then SetPurchaseStatus(box, errorText); return end
         box.requirement = RequirementNote(requirements)
         box.from:ClearFocus()

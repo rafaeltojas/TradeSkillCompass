@@ -4,6 +4,8 @@ TradeSkill Compass plans profession leveling in World of Warcraft: Forever 1.60.
 
 Open the addon from the minimap, next to the Auction House, or with `/tscompass`. Pick a profession, start skill and target. Visit an auctioneer and press **Scan AH** to find listed items. With the Auction House open, press **Calculate route** to check quantities at each price for the selected range. **Stop price check** uses the tiers received so far. Completed scans are shared by characters on the same realm and faction. Use **Net cost** to account for vendor resale or **Upfront** to plan your initial spend.
 
+The route shows how many crafted items to keep and any extra component crafts needed in later steps. **Shop this recipe** checks current inventory for that recipe. **Shop skill range** also includes tools and rank preparations scheduled within that interval.
+
 Expand a route step to see materials and alternative recipes. In **Shopping List**, compare the Auction House and vendor subtotals, view all materials or purchases by step, and copy the full list. The planner includes a reference price for each trainer recipe in the catalog, including recipes used to make components. It charges once per new lesson. Known recipes cost nothing. If your character recorded a trainer quote, that price takes priority. Expand a step to see each fee and its source.
 
 Open **Trainers** to look up each rank for Horde and Alliance, even before your first scan. The route shows where your faction can raise its skill cap. An on-screen reminder appears when your character qualifies and again if you reach the cap before training. Cooking and First Aid list the Expert books and Artisan quests.

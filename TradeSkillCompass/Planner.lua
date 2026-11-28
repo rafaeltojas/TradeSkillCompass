@@ -498,6 +498,11 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
     if not isBook and not direct then
         for _, output in ipairs(pool[item] or {}) do
             local used = math.min(quantity, output.quantity)
+            if used > 0 and (output.row or output.producer) ~= row then
+                row.fromEarlier = row.fromEarlier or {}
+                row.fromEarlier[item] = (row.fromEarlier[item] or 0) + used
+                if output.row then output.row.keep = (output.row.keep or 0) + used end
+            end
             output.quantity = output.quantity - used
             quantity = quantity - used
             if quantity == 0 then return end
@@ -547,7 +552,7 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
     local extra = produced - quantity
     if extra > 0 then
         pool[item] = pool[item] or {}
-        table.insert(pool[item], {quantity = extra})
+        table.insert(pool[item], {quantity = extra, producer = row})
     end
 end
 
@@ -657,7 +662,7 @@ end
 function addon.GetRouteRequirements(plan, from, to)
     local requirements = {}
     for _, step in ipairs(plan.steps) do
-        if not from or not to or step.from < to and step.to > from then
+        if not from or not to or step.from < to and (step.to > from or step.preparation and step.from >= from) then
             for name, requirement in pairs(step.requirements) do requirements[name] = requirement end
         end
     end
@@ -786,12 +791,12 @@ function addon.RoutePriceTargets(profession, startSkill, target, options)
     return targets
 end
 
-local function Present(context, ranges, startSkill, reached, target, cap)
+local function Present(context, ranges, startSkill, reached, target, cap, toolSteps)
     local output = {
         steps = {}, shopping = {}, splits = {}, combines = {}, gross = 0, vendor = 0, disenchant = 0, unknownFees = 0, missing = 0,
         start = startSkill, reached = reached, target = target,
     }
-    local toolSteps = RankTools(context, startSkill, reached, cap)
+    toolSteps = toolSteps or RankTools(context, startSkill, reached, cap)
     local pool, trained = {}, {}
     for _, range in ipairs(ranges) do
         local skill = range.from
@@ -1062,6 +1067,16 @@ function addon.PlanRoute(profession, startSkill, target, options, replacement)
             row.alternatives = choices
         end
     end
+    -- Link additional component crafts to the last leveling step for that
+    -- recipe. They are performed and paid for at the later consuming step.
+    local previousCraft = {}
+    for _, step in ipairs(result.steps) do
+        for id, crafts in pairs(step.components) do
+            local producer = previousCraft[id]
+            if producer then producer.laterCrafts = (producer.laterCrafts or 0) + crafts end
+        end
+        if step.recipe then previousCraft[step.recipe.id] = step end
+    end
     result.specialties = SpecialtyOffers(context, startSkill, target)
     return result
 end
@@ -1095,7 +1110,7 @@ function addon.ApplySpecialty(profession, plan, offer, options)
     return ReplaceInterval(profession, plan, offer.recipe, offer.from, to, options)
 end
 
-function addon.PlanPurchases(profession, plan, from, to, options)
+function addon.PlanPurchases(profession, plan, from, to, options, selectedStep)
     if not from or not to or from % 1 ~= 0 or to % 1 ~= 0
         or from < plan.start or to > plan.reached or from >= to then
         return nil, ("Choose a range inside %d–%d."):format(plan.start, plan.reached)
@@ -1103,11 +1118,15 @@ function addon.PlanPurchases(profession, plan, from, to, options)
     local ranges = {}
     for _, step in ipairs(plan.steps) do
         local first, last = math.max(from, step.from), math.min(to, step.to)
-        if step.recipe and first < last then
+        if step.recipe and first < last and (not selectedStep or step == selectedStep) then
             ranges[#ranges + 1] = {from = first, to = last, recipe = step.recipe}
         end
     end
-    local context = NewContext(profession, options, plan.volume)
-    local preview = Present(context, ranges, from, to, to, options.cap)
+    if #ranges == 0 then return nil, "No recipe in this selection." end
+    local context = NewContext(profession, options)
+    -- A recipe shops its own ingredients. A range includes preparations at
+    -- their original route skill, never moved forward to the selection start.
+    local tools = selectedStep and {} or RankTools(context, plan.start, plan.reached, options.cap)
+    local preview = Present(context, ranges, from, to, to, options.cap, tools)
     return preview.shopping, nil, addon.GetRouteRequirements(preview)
 end
