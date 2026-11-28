@@ -21,6 +21,7 @@ local function InitMarket()
     TradeSkillCompassCharacterDB = TradeSkillCompassCharacterDB or {}
     TradeSkillCompassCharacterDB.known = TradeSkillCompassCharacterDB.known or {}
     TradeSkillCompassCharacterDB.trainerFees = TradeSkillCompassCharacterDB.trainerFees or {}
+    TradeSkillCompassCharacterDB.rankNotices = TradeSkillCompassCharacterDB.rankNotices or {}
     local key = MarketKey()
     TradeSkillCompassDB.markets[key] = TradeSkillCompassDB.markets[key] or {merchants = {}}
     addon.market = TradeSkillCompassDB.markets[key]
@@ -172,7 +173,49 @@ function addon.GetSkill(id)
             return row.skillLevel, row.maxSkillLevel
         end
     end
+    if GetNumSkillLines and GetSkillLineInfo and addon.professionSpells[id] then
+        local spell = addon.professionSpells[id]
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)
+            or GetSpellInfo and GetSpellInfo(spell)
+        for index = 1, GetNumSkillLines() do
+            local label, header, _, skill, _, _, cap = GetSkillLineInfo(index)
+            if name and label == name and not header then return skill or 0, cap end
+        end
+    end
     return 0
+end
+
+local trainingRefreshQueued
+local function QueueTrainingCheck()
+    if trainingRefreshQueued then return end
+    trainingRefreshQueued = true
+    C_Timer.After(0.2, function()
+        trainingRefreshQueued = false
+        local notices = TradeSkillCompassCharacterDB.rankNotices
+        local faction, level = UnitFactionGroup("player"), UnitLevel("player")
+        if not faction or not level or level < 1 then return end
+        for _, profession in ipairs(addon.professions) do
+            local id = profession[1]
+            local skill, cap = addon.GetSkill(id)
+            if skill > 0 and (cap == 75 or cap == 150 or cap == 225) then
+                local rank = addon.GetTrainingRank(id, cap / 75 + 1, faction)
+                local status = addon.TrainingStatus(rank, skill, cap, level)
+                if status then
+                    local key = cap .. ":" .. status
+                    if notices[id] ~= key then
+                        local lead = status == "available" and "Training available" or "Skill cap reached"
+                        local hint = status == "level" and ("Reach level %d. "):format(rank.level) or ""
+                        UIErrorsFrame:AddMessage(("%s · %s (%d/%d)\n%s%s"):format(
+                            lead, rank.name, skill, cap, hint, rank.destination), 1, 0.82, 0.35)
+                        notices[id] = key
+                    end
+                else
+                    notices[id] = nil
+                end
+            end
+        end
+        addon.OnTrainingUpdated()
+    end)
 end
 
 local function SaveKnownRecipes()
@@ -309,7 +352,8 @@ function addon.PreparePlanOptions(profession, startSkill, target, cash, green, s
     local options = {
         prices = snapshot.prices, depth = snapshot.depth, priceSource = snapshot.source, merchants = addon.market.merchants,
         trainerFees = TradeSkillCompassCharacterDB.trainerFees, sellPrices = sellPrices,
-        skill = skill, cap = skill == startSkill and cap or nil, mining = mining, level = UnitLevel("player") or 1,
+        skill = skill, cap = skill == 0 and startSkill == 1 and 0 or
+            (skill > 0 and startSkill >= skill and cap or nil), mining = mining, level = UnitLevel("player") or 1,
         faction = UnitFactionGroup("player"),
         cashMode = cash, allowGreen = green, workingOvertimeRank = overtimeRank,
         includeDisenchant = TradeSkillCompassCharacterDB.includeDisenchant == true and addon.GetSkill(333) > 0,
@@ -442,6 +486,8 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:RegisterEvent("TRADE_SKILL_SHOW")
 events:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
+events:RegisterEvent("SKILL_LINES_CHANGED")
+events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("TRAINER_SHOW")
 events:RegisterEvent("TRAINER_UPDATE")
 events:RegisterEvent("MERCHANT_SHOW")
@@ -455,6 +501,7 @@ end
 events:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_LOGIN" then
         InitMarket()
+        QueueTrainingCheck()
         addon.GetWorkingOvertimeRank()
         addon.RegisterScanner()
         CreateMinimapButton()
@@ -468,11 +515,14 @@ events:SetScript("OnEvent", function(_, event, id, success)
         return
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         OutputDataLoaded(id, success)
+    elseif event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP" then
+        QueueTrainingCheck()
     elseif event == "TRAIT_CONFIG_CREATED" or event == "TRAIT_CONFIG_UPDATED" then
         RefreshWorkingOvertime()
     elseif event == "TRAIT_NODE_CHANGED" then
         if id == WORKING_OVERTIME_NODE then RefreshWorkingOvertime() end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
+        if event == "TRADE_SKILL_SHOW" then QueueTrainingCheck() end
         C_Timer.After(0, SaveKnownRecipes)
     elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
         CaptureTrainer()

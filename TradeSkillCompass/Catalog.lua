@@ -5,6 +5,8 @@ addon.professions = {
     {333, "Enchanting"}, {202, "Engineering"}, {129, "First Aid"},
     {165, "Leatherworking"}, {197, "Tailoring"},
 }
+addon.professionSpells = {[171]=2259, [164]=2018, [185]=2550, [333]=7411, [202]=4036,
+    [129]=3273, [165]=2108, [197]=3908, [186]=2575}
 
 -- Common coin-priced supplies. Observed merchants can add more prices.
 addon.vendorSupplies = {
@@ -45,45 +47,122 @@ local platePlan = {
     [12700] = 40, [12701] = 40, [12705] = 60, [12706] = 60,
 }
 
-local cookingExpert = {
-    book = 16072,
-    name = "Expert Cooking",
-    detail = "Use the Expert Cookbook before passing 150.",
-}
-local cookingArtisan = {
-    name = "Artisan Cooking",
-    detail = "Clamlette Surprise from Dirge Quikcleave in Gadgetzan (level 35, Cooking 225).",
-    mats = {[12207] = 12, [7974] = 10, [8932] = 20},
-}
-local firstAidExpert = {
-    book = 16084,
-    name = "Expert First Aid",
-    detail = "Use Expert First Aid - Under Wraps before passing 150.",
-}
-local firstAidArtisan = {
-    name = "Artisan First Aid",
-    detail = "Complete Triage at level 35 and First Aid 225. Horde: Hammerfall. Alliance: Theramore.",
+-- One reachable destination per faction and rank from the Forever trainer guides.
+-- Each pair is Horde, Alliance. A single destination serves both factions.
+local cookingTrainers = {"Zamja, The Drag (Orgrimmar) [57.5, 53.9]", "Stephen Ryback, Old Town (Stormwind) [78.2, 53.2]"}
+local firstAidTrainers = {"Arnok, Valley of Spirits (Orgrimmar) [34.1, 84.4]", "Nissa Firestone, The Great Forge (Ironforge) [54.9, 58.5]"}
+local rankTrainers = {
+    [171] = {
+        {"Whuut, The Drag (Orgrimmar) [55.8, 33.1]", "Tel'Athir, Mage Quarter (Stormwind) [55.6, 85.6]"},
+        {"Yelmak, The Drag (Orgrimmar) [56.7, 33]", "Lilyssia Nightbreeze, Mage Quarter (Stormwind) [55.7, 86.1]"},
+        {"Doctor Herbert Halsey, Undercity [47.9, 73.1]", "Ainethil, Darnassus [54.9, 24]"},
+        {"Rogvar, Stonard (Swamp of Sorrows) [48.5, 55.8]", "Kylanna Windwhisper, Feathermoon Stronghold (Feralas) [32.6, 43.8]"},
+    },
+    [164] = {
+        {"Ug'thok, Valley of Honor (Orgrimmar) [80.7, 23.6]", "Groum Stonebeard, The Great Forge (Ironforge) [52.1, 41.9]"},
+        {"Snarl, Valley of Honor (Orgrimmar) [79.6, 23.2]", "Rotgath Stonebeard, The Great Forge (Ironforge) [51.9, 42.4]"},
+        {"Saru Steelfury, Valley of Honor (Orgrimmar) [82.3, 23]", "Bengus Deepforge, The Great Forge (Ironforge) [52.4, 41.2]"},
+        {"Brikk Keencraft, Booty Bay (Stranglethorn Vale) [29, 75.5]"},
+    },
+    [185] = {
+        cookingTrainers, cookingTrainers,
+        {"Wulan, Shadowprey Village (Desolace) [26.1, 69.7]", "Shandrina, Silverwind Refuge (Ashenvale) [49.5, 67.1]"},
+        {"Dirge Quikcleave, Gadgetzan inn (Tanaris) [52.6, 28.0]"},
+    },
+    [333] = {
+        {"Jhag, The Drag (Orgrimmar) [53.5, 38.4]", "Betty Quin, Cordell's Enchanting (Stormwind) [53.1, 73.8]"},
+        {"Godan, The Drag (Orgrimmar) [53.9, 38.4]", "Lucan Cordell, Cordell's Enchanting (Stormwind) [53.1, 74.3]"},
+        {"Hgarth, Sun Rock Retreat (Stonetalon Mountains) [49.2, 57.1]", "Kitta Firewind, Tower of Azora (Elwynn Forest) [64.9, 70.6]"},
+        {"Annora, inside Uldaman (Badlands). Clear the mobs in her room to make her appear"},
+    },
+    [202] = {
+        {"Thund, Valley of Honor (Orgrimmar) [75.9, 24.4]", "Jemma Quikswitch, Tinker Town (Ironforge) [67.8, 44.2]"},
+        {"Nogg, Valley of Honor (Orgrimmar) [75.8, 25.4]", "Trixie Quikswitch, Tinker Town (Ironforge) [67.6, 43.1]"},
+        {"Roxxik, Valley of Honor (Orgrimmar) [76, 25.1]", "Springspindle Fizzlegear, Tinker Town (Ironforge) [68.5, 43.5]"},
+        {"Buzzek Bracketswing, Gadgetzan (Tanaris) [52.3, 27.7]"},
+    },
+    [129] = {
+        firstAidTrainers, firstAidTrainers,
+        {"Balai Lok'Wein, Brackenwall Village (Dustwallow Marsh) [36.5, 30.4]", "Deneb Walker, Stromgarde Keep (Arathi Highlands) [27.1, 58.8]"},
+        {"Doctor Gregory Victor, Hammerfall (Arathi Highlands) [73.4, 36.8]", "Doctor Gustaf VanHowzen, Theramore Isle (Dustwallow Marsh) [67.8, 49]"},
+    },
+    [165] = {
+        {"Kamari, The Drag (Orgrimmar) [63.2, 44.6]", "Randal Worth, Old Town (Stormwind) [72.2, 62.8]"},
+        {"Karolek, The Drag (Orgrimmar) [62.8, 44.3]", "Simon Tanner, Old Town (Stormwind) [71.7, 62.9]"},
+        {"Una, Thunder Bluff [41.7, 42.6]", "Telonis, Darnassus [64.4, 21.5]"},
+        {"Hahrana Ironhide, Camp Mojache (Feralas) [74.4, 43.1]", "Drakk Stonehand, Aerie Peak (The Hinterlands) [13.4, 43.3]"},
+    },
+    [197] = {
+        {"Snang, The Drag (Orgrimmar) [62.9, 49.4]", "Lawrence Schneider, Mage Quarter (Stormwind) [53.4, 81.5]"},
+        {"Magar, The Drag (Orgrimmar) [63.5, 50]", "Sellandus, Stormwind [52.3, 83.4]"},
+        {"Josef Gregorian, Undercity [70.8, 30.6]", "Georgio Bolero, Stormwind [53.3, 81.5]"},
+        {"Daryl Stack, Tarren Mill (Hillsbrad Foothills) [63.7, 20.8]", "Timothy Worthington, Theramore Isle (Dustwallow Marsh) [66.2, 51.8]"},
+    },
 }
 
-function addon.GetRankSteps(profession, startSkill, target, cap)
+local ranks = {
+    {name = "Apprentice", previous = 0, cap = 75, learn = 0, fee = 10},
+    {name = "Journeyman", previous = 75, cap = 150, learn = 50, level = 10, fee = 500},
+    {name = "Expert", previous = 150, cap = 225, learn = 125, level = 20, fee = 5000},
+    {name = "Artisan", previous = 225, cap = 300, learn = 200, level = 35, fee = 50000},
+}
+local cookingQuestMats = {[12207] = 12, [7974] = 10, [8932] = 20}
+local rankNames = {}
+for _, p in ipairs(addon.professions) do rankNames[p[1]] = p[2] end
+
+function addon.GetTrainingRank(profession, index, faction)
+    local rank = ranks[index]
+    local locations = rankTrainers[profession] and rankTrainers[profession][index]
+    if not locations then return end
+    local info = {name = rank.name .. " " .. rankNames[profession], cap = rank.cap, previous = rank.previous,
+        learn = rank.learn, level = rank.level, fee = rank.fee, horde = locations[1], alliance = locations[2]}
+    local action, preposition = "Train", "with"
+    if profession == 185 or profession == 129 then
+        if index < 4 then info.level = nil end
+        if index == 1 then info.fee = 100 end
+        if index == 3 then
+            info.book, info.fee = profession == 185 and 16072 or 16084, nil
+            action = profession == 185 and "Buy and read Expert Cookbook" or "Buy and read Expert First Aid - Under Wraps"
+            preposition = "from"
+        elseif index == 4 then
+            info.learn, info.fee = 225, nil
+            if profession == 185 then info.mats = cookingQuestMats end
+            action = profession == 185 and "Complete Clamlette Surprise" or "Complete Triage"
+            preposition = "for"
+        end
+    end
+    info.method = action == "Train" and "Trainer" or action
+    local destination = locations[1]
+    if locations[2] then
+        if faction == "Alliance" then destination = locations[2]
+        elseif faction ~= "Horde" then destination = "Horde: " .. locations[1] .. " / Alliance: " .. locations[2] end
+    end
+    info.destination = action .. " " .. preposition .. " " .. destination .. "."
+    info.requirements = info.learn == 0 and "No prior skill required" or ("From skill %d"):format(info.learn)
+    if info.level then info.requirements = info.requirements .. (" · character level %d"):format(info.level) end
+    info.detail = info.destination .. " " .. info.requirements .. "."
+    return info
+end
+
+function addon.TrainingStatus(rank, skill, cap, level)
+    if not rank or not cap or rank.previous ~= cap or skill < rank.learn then return end
+    if rank.level and level < rank.level then
+        if skill >= cap then return "level" end
+    elseif skill >= cap then
+        return "required"
+    else
+        return "available"
+    end
+end
+
+function addon.GetRankSteps(profession, startSkill, target, cap, faction)
     local steps = {}
-    for _, rank in ipairs({
-        {75, "Journeyman", 50, 10, 500}, {150, "Expert", 125, 20, 5000}, {225, "Artisan", 200, 35, 50000},
-    }) do
-        local threshold, name, learn, level, fee = unpack(rank)
-        if startSkill <= threshold and target > threshold and (not cap or cap <= threshold) then
-            local special
-            if profession == 185 then
-                special = threshold == 150 and cookingExpert or threshold == 225 and cookingArtisan
-            elseif profession == 129 then
-                special = threshold == 150 and firstAidExpert or threshold == 225 and firstAidArtisan
-            end
-            local step = special or {
-                name = name .. " training",
-                detail = ("Visit a trainer from skill %d (character level %d)."):format(learn, level),
-                fee = fee,
-            }
-            steps[threshold] = step
+    for index, rank in ipairs(ranks) do
+        local threshold = rank.previous
+        if index == 1 and cap == 0 and startSkill == 1 then
+            steps[1] = addon.GetTrainingRank(profession, index, faction)
+        elseif startSkill <= threshold and target > threshold and (not cap or cap <= threshold) then
+            steps[threshold] = addon.GetTrainingRank(profession, index, faction)
         end
     end
     return steps
@@ -178,7 +257,7 @@ for lesser, greater in pairs(addon.greaterEssence) do
 end
 for item in pairs(addon.disenchantMaterials or {}) do addon.auctionItems[item] = true end
 for item in pairs(addon.vendorBooks) do addon.auctionItems[item] = true end
-for item in pairs(cookingArtisan.mats) do addon.auctionItems[item] = true end
+for item in pairs(cookingQuestMats) do addon.auctionItems[item] = true end
 for _, item in ipairs({5956, 6219, 10498}) do addon.auctionItems[item] = true end
 for item in pairs(addon.auctionItems) do addon.trackedItems[item] = true end
 addon.itemNames = addon.itemNames or {}

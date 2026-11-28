@@ -672,7 +672,7 @@ local function RankTools(context, startSkill, target, cap)
     if context.profession == 164 and not options.hasItem(5956) then
         tools[startSkill] = {{name = "Blacksmith Hammer", book = 5956, detail = "Blacksmithing tool."}}
     end
-    for at, step in pairs(addon.GetRankSteps(context.profession, startSkill, target, cap)) do
+    for at, step in pairs(addon.GetRankSteps(context.profession, startSkill, target, cap, options.faction)) do
         tools[at] = tools[at] or {}
         table.insert(tools[at], 1, step)
     end
@@ -682,6 +682,7 @@ end
 local function AddPrep(context, output, pool, trained, skill, prep)
     local row = NewStep(skill, skill)
     row.name, row.detail, row.preparation = prep.name, prep.detail, true
+    row.trainingRank = prep.cap
     if prep.recipe then
         SpendUnlock(context, row, pool, prep.recipe, trained, skill)
         row.detail = prep.detail

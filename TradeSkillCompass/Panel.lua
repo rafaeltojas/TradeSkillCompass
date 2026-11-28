@@ -37,10 +37,6 @@ local AMOUNTS = {
     training = {color = COLORS.alert, fill = COLORS.raised},
     Unpriced = {color = COLORS.muted, fill = COLORS.surface},
 }
-local PROFESSION_SPELLS = {
-    [171] = 2259, [164] = 2018, [185] = 2550, [333] = 7411,
-    [202] = 4036, [129] = 3273, [165] = 2108, [197] = 3908,
-}
 local SHOPPING_SOURCES = {
     {"AH", "Auction House"},
     {"Vendor", "Vendors"},
@@ -190,6 +186,13 @@ local function PriceScanHint()
 end
 
 local function PlanStatus()
+    if tab == "trainers" then
+        local skill, cap = addon.GetSkill(profession)
+        if skill > 0 and cap then
+            return ("%s · %d/%d on this character"):format(professionName, skill, cap), COLORS.gold
+        end
+        return "Training locations for both factions.", COLORS.muted
+    end
     if message then return message, COLORS.muted end
     if plan then
         if plan.reached == plan.start then
@@ -262,7 +265,17 @@ local function UpdateTableHeader()
     local specialty = tab == "specialty"
     local route = tab == "route" or specialty
     local stages = route or shoppingView == "steps"
-    columns.frame:SetShown(plan ~= nil)
+    local trainers = tab == "trainers"
+    columns.frame:SetShown(plan ~= nil or trainers)
+    columns.count:SetShown(not trainers)
+    columns.price:SetShown(not trainers)
+    columns.total:SetShown(not trainers)
+    if trainers then
+        columns.skill:Hide()
+        columns.title:SetText("Rank and training location")
+        columns.title:SetPoint("LEFT", 15, 0)
+        return
+    end
     columns.skill:SetShown(stages)
     columns.title:SetText(route and "Recipe" or (stages and "Step / item" or "Item"))
     columns.title:SetPoint("LEFT", stages and TEXT_COLUMN or 15, 0)
@@ -322,6 +335,7 @@ local function UpdateHeader()
     SetSelected(panel.routeTab, tab == "route")
     SetSelected(panel.shoppingTab, tab == "shopping")
     SetSelected(panel.specialtyTab, tab == "specialty")
+    SetSelected(panel.trainersTab, tab == "trainers")
     panel.allItems:SetShown(tab == "shopping" and plan ~= nil)
     panel.byStep:SetShown(tab == "shopping" and plan ~= nil)
     SetSelected(panel.allItems, shoppingView == "all")
@@ -523,12 +537,12 @@ local function ShowRoute()
         AddLine(step.name, "step", {
             range = StepRange(step), quantity = CraftCount(step), price = step.gross,
             total = step.returned - step.gross, metric = "net", open = open,
-            note = requirement, warning = requirement ~= nil,
+            note = step.trainingRank and step.detail or requirement, warning = step.trainingRank or requirement ~= nil,
             action = function(row) ToggleStep(index, row) end,
         })
         if open then
             AddRecipePurchase(step)
-            if step.detail then
+            if step.detail and not step.trainingRank then
                 AddLine(step.detail, "detail", {indent = TEXT_COLUMN, total = step.training, metric = "training"})
             end
             for id, count in pairs(step.components) do
@@ -684,14 +698,39 @@ local function ShowShopping()
     if panel.lineCount == 0 then AddLine("No steps available for this range.", "detail") end
 end
 
+local function ShowTrainers()
+    local faction = UnitFactionGroup("player")
+    local skill, cap = addon.GetSkill(profession)
+    local level = UnitLevel("player") or 0
+    for index = 1, 4 do
+        local rank = addon.GetTrainingRank(profession, index, faction)
+        local status = skill > 0 and addon.TrainingStatus(rank, skill, cap, level)
+        local title = ("%s  ·  %d–%d"):format(rank.name, math.max(1, rank.previous), rank.cap)
+        if cap and cap >= rank.cap then title = title .. "  ·  Learned"
+        elseif status == "required" then title = title .. "  ·  At cap — train now"
+        elseif status == "level" then title = title .. ("  ·  At cap — reach level %d"):format(rank.level)
+        elseif status == "available" then title = title .. "  ·  Available now" end
+        local locations
+        if rank.alliance then
+            local horde, alliance = "Horde: " .. rank.horde, "Alliance: " .. rank.alliance
+            locations = faction == "Alliance" and alliance .. "\n" .. horde or horde .. "\n" .. alliance
+        else
+            locations = "Both factions: " .. rank.horde
+        end
+        AddLine(title, "section", {note = rank.requirements .. "  ·  " .. rank.method .. "\n" .. locations, warning = status})
+    end
+end
+
 Render = function(reset)
     if not panel then return end
     local previous = reset and 0 or panel.scroll:GetVerticalScroll()
     panel.lineCount, panel.contentHeight = 0, 0
     panel.shoppingGroups = nil
     panel.stepOffsets = {}
-    panel.empty:SetShown(plan == nil)
-    if plan then
+    panel.empty:SetShown(plan == nil and tab ~= "trainers")
+    if tab == "trainers" then
+        ShowTrainers()
+    elseif plan then
         if tab == "route" then ShowRoute()
         elseif tab == "specialty" then ShowSpecialties()
         else ShowShopping() end
@@ -709,6 +748,10 @@ Render = function(reset)
     panel.scroll:SetVerticalScroll(math.min(previous, range))
     if panel.scroll.ScrollBar then panel.scroll.ScrollBar:SetShown(range > 0) end
     UpdateHeader()
+end
+
+function addon.OnTrainingUpdated()
+    if panel and panel:IsShown() and tab == "trainers" then Render(false) end
 end
 
 local function CopyShopping()
@@ -1130,7 +1173,7 @@ local function CreatePanel()
         local icon = button:CreateTexture(nil, "ARTWORK")
         icon:SetSize(19, 19)
         icon:SetPoint("LEFT", 9, 0)
-        local texture = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(PROFESSION_SPELLS[id])
+        local texture = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(addon.professionSpells[id])
         icon:SetTexture(texture or 134400)
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         panel.professions[id] = button
@@ -1211,11 +1254,11 @@ local function CreatePanel()
 
     panel.cashCard, panel.vendorCard, panel.netCard = CostCard(1), CostCard(2), CostCard(3)
 
-    panel.routeTab = Button(panel, "Route", 77, 29, function()
+    panel.routeTab = Button(panel, "Route", 64, 29, function()
         if tab ~= "route" then tab = "route"; Render(true) end
     end)
     panel.routeTab:SetPoint("TOPLEFT", MAIN_X, -258)
-    panel.shoppingTab = Button(panel, "Shopping List", 121, 29, function()
+    panel.shoppingTab = Button(panel, "Shopping List", 94, 29, function()
         if tab ~= "shopping" then tab = "shopping"; Render(true) end
     end)
     panel.shoppingTab:SetPoint("LEFT", panel.routeTab, "RIGHT", 6, 0)
@@ -1223,11 +1266,15 @@ local function CreatePanel()
         if tab ~= "specialty" then tab = "specialty"; Render(true) end
     end)
     panel.specialtyTab:SetPoint("LEFT", panel.shoppingTab, "RIGHT", 6, 0)
-    panel.allItems = Button(panel, "All items", 73, 25, function()
+    panel.trainersTab = Button(panel, "Trainers", 68, 29, function()
+        if tab ~= "trainers" then tab = "trainers"; Render(true) end
+    end)
+    panel.trainersTab:SetPoint("LEFT", panel.specialtyTab, "RIGHT", 6, 0)
+    panel.allItems = Button(panel, "All items", 64, 25, function()
         if shoppingView ~= "all" then shoppingView = "all"; Render(true) end
     end)
-    panel.allItems:SetPoint("LEFT", panel.specialtyTab, "RIGHT", 13, 0)
-    panel.byStep = Button(panel, "By step", 69, 25, function()
+    panel.allItems:SetPoint("LEFT", panel.trainersTab, "RIGHT", 8, 0)
+    panel.byStep = Button(panel, "By step", 60, 25, function()
         if shoppingView ~= "steps" then shoppingView = "steps"; Render(true) end
     end)
     panel.byStep:SetPoint("LEFT", panel.allItems, "RIGHT", 4, 0)
@@ -1301,6 +1348,7 @@ function addon.OpenPanel()
         CreatePanel()
     else
         panel:Show()
+        addon.OnTrainingUpdated()
         if addon.UsingAuctionatorPrices() or plan and (planOptions.workingOvertimeRank or 0) ~= OvertimeRankForPlan() then
             Calculate()
         else

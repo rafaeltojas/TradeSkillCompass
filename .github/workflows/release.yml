@@ -22,6 +22,7 @@ jobs:
           cd TradeSkillCompass
           for file in *.lua; do luac5.1 -p "$file"; done
           lua5.1 ../tests/essence-pricing.lua
+          lua5.1 ../tests/profession-training.lua
       - name: Build installable ZIP
         run: python3 tools/package.py
       - name: Publish version from addon manifest
