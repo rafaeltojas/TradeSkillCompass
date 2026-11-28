@@ -4,7 +4,8 @@ local events = CreateFrame("Frame")
 local auctionButton
 local WORKING_OVERTIME_NODE = 110290
 local legacyConfig, appliedOvertimeRank, overtimeRefreshQueued
-local auctionatorSnapshot
+local externalSnapshots = {}
+local DEFAULT_TSM_PRICE_STRING = "first(dbminbuyout, dbmarket)"
 local outputLoad
 local OUTPUT_WAIT = 0.20
 local OUTPUT_TIMEOUT = 6
@@ -40,27 +41,96 @@ local function AuctionatorPriceAPI()
     return api and api.GetAuctionPriceByItemID
 end
 
-function addon.HasAuctionatorPriceAPI()
+local function HasAuctionatorPriceAPI()
     return type(AuctionatorPriceAPI()) == "function"
 end
 
-function addon.UsingAuctionatorPrices()
-    return TradeSkillCompassCharacterDB.priceSource == "auctionator" and addon.HasAuctionatorPriceAPI()
+local function TSMPriceAPI()
+    local api = TSM_API
+    if type(api) ~= "table" or type(api.GetCustomPriceValue) ~= "function" then return end
+    local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    if not isLoaded or isLoaded("TradeSkillMaster") then return api end
+end
+
+function addon.HasExternalPriceSource()
+    return HasAuctionatorPriceAPI() or TSMPriceAPI() ~= nil
+end
+
+function addon.GetExternalPriceSource()
+    local source = TradeSkillCompassCharacterDB.priceSource
+    if source == "auctionator" and HasAuctionatorPriceAPI() then return "Auctionator" end
+    if source == "tsm" and TSMPriceAPI() then return "TradeSkillMaster" end
+end
+
+function addon.CyclePriceSource()
+    local source = addon.GetExternalPriceSource()
+    if not source and HasAuctionatorPriceAPI() then
+        TradeSkillCompassCharacterDB.priceSource = "auctionator"
+    elseif source ~= "TradeSkillMaster" and TSMPriceAPI() then
+        TradeSkillCompassCharacterDB.priceSource = "tsm"
+    else
+        TradeSkillCompassCharacterDB.priceSource = nil
+    end
+end
+
+function addon.GetTSMPriceString()
+    local priceString = TradeSkillCompassCharacterDB.tsmPriceString
+    return type(priceString) == "string" and priceString or DEFAULT_TSM_PRICE_STRING
+end
+
+local function ValidateTSMPriceString(api, priceString)
+    if not priceString:find("%S") then return nil, "Enter a TSM custom price string." end
+    if type(api.IsCustomPriceValid) == "function" then
+        local ok, valid = pcall(api.IsCustomPriceValid, priceString)
+        if not ok or not valid then return nil, "Invalid TSM custom price string." end
+    end
+    return true
+end
+
+function addon.SetTSMPriceString(text)
+    local api = TSMPriceAPI()
+    if not api then return nil, "TradeSkillMaster prices are unavailable." end
+    local priceString = text:match("^%s*(.-)%s*$")
+    local valid, err = ValidateTSMPriceString(api, priceString)
+    if not valid then return nil, err end
+    if priceString ~= addon.GetTSMPriceString() then
+        TradeSkillCompassCharacterDB.tsmPriceString = priceString
+        externalSnapshots.TradeSkillMaster = nil
+    end
+    return true
 end
 
 function addon.GetPriceSnapshot()
-    if addon.UsingAuctionatorPrices() then return auctionatorSnapshot end
+    local source = addon.GetExternalPriceSource()
+    if source then return externalSnapshots[source] end
     return addon.market.snapshot
 end
 
 function addon.RefreshPriceSnapshot()
-    if not addon.UsingAuctionatorPrices() then return addon.market.snapshot end
-    local readPrice = AuctionatorPriceAPI()
-    local previous = auctionatorSnapshot
+    local source = addon.GetExternalPriceSource()
+    if not source then return addon.market.snapshot end
+    local readPrice
+    if source == "TradeSkillMaster" then
+        local api, priceString = TSMPriceAPI(), addon.GetTSMPriceString()
+        local valid, err = ValidateTSMPriceString(api, priceString)
+        if not valid then
+            externalSnapshots[source] = nil
+            return nil, err
+        end
+        readPrice = function(item)
+            if type(item) ~= "number" or item <= 0 or item % 1 ~= 0 then return end
+            local ok, price = pcall(api.GetCustomPriceValue, priceString, "i:" .. item)
+            if ok then return price end
+        end
+    else
+        local getPrice = AuctionatorPriceAPI()
+        readPrice = function(item) return getPrice(addonName, item) end
+    end
+    local previous = externalSnapshots[source]
     local prices, depth, count, changed = {}, {}, 0, not previous
     for item in pairs(addon.auctionItems) do
-        local price = readPrice(addonName, item)
-        if type(price) == "number" and price > 0 then
+        local price = readPrice(item)
+        if type(price) == "number" and price > 0 and price < math.huge then
             local old = previous and previous.prices[item]
             prices[item] = {price = price}
             count = count + 1
@@ -72,8 +142,9 @@ function addon.RefreshPriceSnapshot()
         end
     end
     if not changed and previous.count == count then return previous end
-    auctionatorSnapshot = count > 0 and {prices = prices, count = count, depth = depth, source = "Auctionator"} or nil
-    return auctionatorSnapshot
+    local snapshot = count > 0 and {prices = prices, count = count, depth = depth, source = source} or nil
+    externalSnapshots[source] = snapshot
+    return snapshot
 end
 
 function addon.MarkAuctionHouseStockChanged(item)
@@ -82,7 +153,7 @@ function addon.MarkAuctionHouseStockChanged(item)
         if entry then entry.stale = true end
     end
     Invalidate(addon.market.snapshot)
-    Invalidate(auctionatorSnapshot)
+    for _, snapshot in pairs(externalSnapshots) do Invalidate(snapshot) end
 end
 
 function addon.RefreshInventory(options)

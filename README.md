@@ -8,7 +8,7 @@ Plan profession leveling from 1 to 300 in World of Warcraft: Forever. Use Auctio
 2. Extract the **TradeSkillCompass** folder into `World of Warcraft\_forever_\Interface\AddOns\`. The file `TradeSkillCompass.toc` belongs directly inside that folder.
 3. Launch the game or reload the interface. Type `/tscompass` or click the minimap button to open the planner.
 
-See the [addon guide and data credits](TradeSkillCompass/README.md) for scan options, supported professions and how the planner estimates costs.
+See the [addon guide and data credits](TradeSkillCompass/README.md) for supported professions and how to estimate costs with a Compass scan, Auctionator, or optional TradeSkillMaster AuctionDB prices.
 
 ## Publishing a version
 
