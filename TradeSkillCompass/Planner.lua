@@ -62,23 +62,12 @@ function Context:Vendor(item, isBook)
     return quote
 end
 
-function Context:Buy(item, quantity, isBook, spent, usedLots)
+function Context:Buy(item, quantity, isBook, spent)
     local depth = self.options.depth and self.options.depth[item]
     local vendor = self:Vendor(item, isBook)
     local saved = self.options.prices[item]
     local quote = {quantity = 0, total = 0, vendor = vendor, at = depth and depth.at}
-    if depth and depth.lots then
-        quote.lots = {}
-        for _, lot in ipairs(depth.tiers) do
-            if vendor and lot.price >= vendor.cost * lot.quantity then break end
-            if lot.quantity <= quantity - quote.quantity and not (usedLots and usedLots[lot.auction]) then
-                quote.quantity = quote.quantity + lot.quantity
-                quote.total = quote.total + lot.price
-                quote.lots[#quote.lots + 1] = lot.auction
-                if quote.quantity == quantity then break end
-            end
-        end
-    elseif depth then
+    if depth then
         for _, tier in ipairs(depth.tiers) do
             if vendor and tier.price >= vendor.cost then break end
             local skipped = math.min(spent or 0, tier.quantity)
@@ -140,12 +129,12 @@ local function CheapestBatches(quantity, yield, limit, costAt)
     return first, cost
 end
 
-function Context:SmeltSplit(item, quantity, recipe, reagent, count, extra, spent, usedLots)
+function Context:SmeltSplit(item, quantity, recipe, reagent, count, extra, spent)
     local function Cost(casts)
         local bars = self:Buy(item, math.max(0, quantity - casts * recipe.yield), false,
-            spent and spent[item], usedLots)
+            spent and spent[item])
         local ore = self:Buy(reagent, math.max(0, casts * count - extra), false,
-            spent and spent[reagent], usedLots)
+            spent and spent[reagent])
         return bars.cost + ore.cost + MISSING_COST * (bars.missing + ore.missing * recipe.yield / count)
     end
     return CheapestBatches(quantity, recipe.yield, Ceil(quantity / recipe.yield), Cost)
@@ -159,7 +148,7 @@ function Context:EssenceMix(lesser, needL, needG, live)
     local gb, gk = self:Owned(greater, live)
     local netL, netG = needL - lb - lk, needG - gb - gk
     local function Quote(item, net)
-        return self:Buy(item, math.max(0, net), false, live and self.spent[item], live and self.usedLots)
+        return self:Buy(item, math.max(0, net), false, live and self.spent[item])
     end
     -- Require all conversion inputs to exist, including any reserved intact.
     local splits = Ceil(math.max(0, netL) / 3)
@@ -295,7 +284,7 @@ function Context:MarketPrice(item)
     if depth then
         local first = depth.tiers[1]
         if not first then return end
-        return depth.lots and first.price / first.quantity or first.price
+        return first.price
     end
     local saved = self.options.prices[item]
     if saved and saved.price > 0 and not saved.own then return saved.price end
@@ -332,7 +321,7 @@ end
 local function NewContext(profession, options, volume)
     return setmetatable({
         profession = profession, options = options, supplyCache = {}, resolving = {},
-        volume = volume or {}, demand = {}, spent = {}, usedLots = {}, ownedSpent = {}, outputValues = {},
+        volume = volume or {}, demand = {}, spent = {}, ownedSpent = {}, outputValues = {},
         essencePrices = {}, essenceNeeds = {},
         -- The server's formula is unconfirmed. Estimate the perk as a relative increase.
         skillUpMultiplier = 1 + addon.WorkingOvertimePercent(options.workingOvertimeRank) / 100,
@@ -445,9 +434,8 @@ local function AddBuy(row, item, quantity, source, total, quote)
 end
 
 local function BuyDirect(context, row, item, quantity, isBook)
-    local quote = context:Buy(item, quantity, isBook, context.spent[item], context.usedLots)
+    local quote = context:Buy(item, quantity, isBook, context.spent[item])
     context.spent[item] = (context.spent[item] or 0) + quote.quantity
-    for _, lot in ipairs(quote.lots or {}) do context.usedLots[lot] = true end
     AddBuy(row, item, quote.quantity, "AH", quote.total, quote)
     AddBuy(row, item, quote.vendorQuantity, "Vendor", quote.cost - quote.total, quote.vendor)
     AddBuy(row, item, quote.missing, "Unpriced")
@@ -498,7 +486,7 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
             local oreBags, oreBank = context:Owned(reagent, true)
             local extra = oreBags + oreBank
             for _, output in ipairs(pool[reagent] or {}) do extra = extra + output.quantity end
-            casts = context:SmeltSplit(item, quantity, recipe, reagent, count, extra, context.spent, context.usedLots)
+            casts = context:SmeltSplit(item, quantity, recipe, reagent, count, extra, context.spent)
             break
         end
     end

@@ -25,6 +25,7 @@ local function InitMarket()
     local key = MarketKey()
     TradeSkillCompassDB.markets[key] = TradeSkillCompassDB.markets[key] or {merchants = {}}
     addon.market = TradeSkillCompassDB.markets[key]
+    addon.UpgradeSavedItemTiers(addon.market.snapshot)
     local build = select(2, GetBuildInfo())
     local prices = TradeSkillCompassDB.vendorValues
     if not prices or prices.build ~= build then

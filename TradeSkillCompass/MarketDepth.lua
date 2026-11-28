@@ -8,8 +8,15 @@ local PROGRESS_INTERVAL = 0.25
 local scan
 local Advance
 
+local function SortedTiers(prices)
+    local tiers = {}
+    for price, quantity in pairs(prices) do tiers[#tiers + 1] = {price = price, quantity = quantity} end
+    table.sort(tiers, function(a, b) return a.price < b.price end)
+    return tiers
+end
+
 function addon.CommodityTiers(id)
-    local prices, tiers = {}, {}
+    local prices = {}
     for index = 1, AH.GetNumCommoditySearchResults(id) do
         local row = AH.GetCommoditySearchResultInfo(id, index)
         if row and row.unitPrice > 0 and not row.containsAccountItem then
@@ -19,27 +26,39 @@ function addon.CommodityTiers(id)
             end
         end
     end
-    for price, quantity in pairs(prices) do tiers[#tiers + 1] = {price = price, quantity = quantity} end
-    table.sort(tiers, function(a, b) return a.price < b.price end)
-    return tiers
+    return SortedTiers(prices)
 end
 
-local function ItemLots(key)
-    local lots = {}
+-- Item search groups identical auctions. The buyout and auction ID are for one item.
+function addon.ItemBuyout(row)
+    if row and row.auctionID and row.buyoutAmount and row.buyoutAmount > 0 and row.quantity > 0
+        and not row.containsOwnerItem and not row.containsAccountItem then
+        return row.buyoutAmount
+    end
+end
+
+local function ItemTiers(key)
+    local prices = {}
     for index = 1, AH.GetNumItemSearchResults(key) do
         local row = AH.GetItemSearchResultInfo(key, index)
-        if row and row.auctionID and row.buyoutAmount and row.buyoutAmount > 0 and row.quantity > 0
-            and not row.containsOwnerItem and not row.containsAccountItem then
-            lots[#lots + 1] = {price = row.buyoutAmount, quantity = row.quantity, auction = row.auctionID}
+        local price = addon.ItemBuyout(row)
+        if price then prices[price] = (prices[price] or 0) + row.quantity end
+    end
+    return SortedTiers(prices)
+end
+
+function addon.UpgradeSavedItemTiers(snapshot)
+    if not snapshot or not snapshot.depth then return end
+    for _, entry in pairs(snapshot.depth) do
+        if entry.lots then
+            local prices = {}
+            for _, row in ipairs(entry.tiers) do
+                prices[row.price] = (prices[row.price] or 0) + row.quantity
+            end
+            entry.tiers = SortedTiers(prices)
+            entry.lots = nil
         end
     end
-    table.sort(lots, function(a, b)
-        local first, second = a.price * b.quantity, b.price * a.quantity
-        if first ~= second then return first < second end
-        if a.quantity ~= b.quantity then return a.quantity > b.quantity end
-        return a.auction < b.auction
-    end)
-    return lots
 end
 
 function addon.SameAuctionKey(a, b)
@@ -112,8 +131,8 @@ local function Receive(commodity, key)
         Wake()
         return
     end
-    local tiers = commodity and addon.CommodityTiers(key) or ItemLots(key)
-    scan.depth[item.id] = {tiers = tiers, lots = not commodity or nil, at = time()}
+    local tiers = commodity and addon.CommodityTiers(key) or ItemTiers(key)
+    scan.depth[item.id] = {tiers = tiers, at = time()}
     Next()
 end
 

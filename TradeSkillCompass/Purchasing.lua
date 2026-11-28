@@ -185,12 +185,9 @@ local function ItemOffer(item)
     local best
     for index = 1, AH.GetNumItemSearchResults(item.key) do
         local row = AH.GetItemSearchResultInfo(item.key, index)
-        if row and row.auctionID and row.buyoutAmount and row.buyoutAmount > 0 and row.quantity > 0
-            and row.quantity <= item.quantity and not row.containsOwnerItem and not row.containsAccountItem then
-            if not best or row.buyoutAmount * best.quantity < best.total * row.quantity
-                or (row.buyoutAmount * best.quantity == best.total * row.quantity and row.quantity > best.quantity) then
-                best = {auction = row.auctionID, quantity = row.quantity, total = row.buyoutAmount}
-            end
+        local price = addon.ItemBuyout(row)
+        if price and (not best or price < best.total or price == best.total and row.auctionID < best.auction) then
+            best = {auction = row.auctionID, quantity = 1, total = price}
         end
     end
     return best
@@ -219,8 +216,8 @@ Listings = function(commodity, key)
             RetrySearch()
             return
         end
-        -- With one unit left, ascending buyout order already gives the cheapest eligible listing.
-        if not (offer and item.quantity == 1) and not AH.HasFullItemSearchResults(item.key) then
+        -- Each confirmation buys one auction. Results are requested in ascending buyout order.
+        if not offer and not AH.HasFullItemSearchResults(item.key) then
             queue.page = "RequestMoreItemSearchResults"
             State("page", "Looking up more listings…", REQUEST_TIMEOUT)
             Wake()
@@ -231,14 +228,15 @@ Listings = function(commodity, key)
     queue.page = nil
     local offer = queue.offer
     if not offer then
-        Pause("No buyout or lot that fits the remaining quantity. Refresh or skip it.")
+        Pause("No eligible buyout found. Refresh or skip this item.")
         return
     end
     local status = "Cheapest eligible listings found."
-    if offer.quantity < item.quantity then
-        status = "This lot covers only part of the remaining quantity."
-    elseif item.referencePrice and offer.total > item.referencePrice * offer.quantity then
+    if item.referencePrice and offer.total > item.referencePrice * offer.quantity then
         status = "Live total is above the saved estimate. Review before buying."
+    elseif offer.quantity < item.quantity then
+        status = offer.auction and "One item per confirmation. Remaining units will be priced again."
+            or "This lot covers only part of the remaining quantity."
     end
     local nextItem = queue.items[queue.index + 1]
     if nextItem then AH.GetItemKeyInfo(nextItem.key) end

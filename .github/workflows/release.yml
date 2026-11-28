@@ -24,6 +24,7 @@ jobs:
           lua5.1 ../tests/essence-pricing.lua
           lua5.1 ../tests/profession-training.lua
           lua5.1 ../tests/auction-scan.lua
+          lua5.1 ../tests/grouped-buyouts.lua
       - name: Build installable ZIP
         run: python3 tools/package.py
       - name: Publish version from addon manifest

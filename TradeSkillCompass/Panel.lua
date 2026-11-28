@@ -1098,7 +1098,7 @@ function addon.OnPurchaseQueueChanged(queue)
     box.item:SetText(item and ("%s · %d remaining"):format(Name(item.id), item.quantity) or "Shopping complete")
     box.item:Show()
     if offer then
-        local priceLabel = (phase == "offer" or phase == "quoting") and offer.commodity and "Estimated total" or "Lot total"
+        local priceLabel = not offer.commodity and "Buyout" or (phase == "offer" or phase == "quoting") and "Estimated total" or "Lot total"
         box.total:SetText(("%d × %s · %s %s"):format(offer.quantity, Name(item.id), priceLabel, Money(offer.total)))
     end
     box.total:SetShown(offer ~= nil)
@@ -1108,7 +1108,7 @@ function addon.OnPurchaseQueueChanged(queue)
     box.action:SetShown(canAct)
     if canAct then
         local label = phase == "paused" and "Refresh listings" or phase == "quoted" and "Confirm purchase"
-            or offer.commodity and "Get quote" or "Buy lot"
+            or offer.commodity and "Get quote" or "Buy 1"
         box.action:SetText(label)
     end
 end
