@@ -24,6 +24,14 @@ Enchanting routes compare buying essences directly with splitting one Greater in
 
 With Auctionator enabled, click **Source: Compass** to select **Source: Auctionator**. Run a Full Scan in Auctionator, then click **Refresh Prices** to read its saved prices, including away from the Auction House. The choice is saved per character. Auctionator provides the last known minimum unit price for each item. **Calculate route** can check current quantities and tiers while the Auction House is open. The shopping assistant checks live listings before each purchase.
 
+## TradeSkillMaster prices
+
+TradeSkillMaster (TSM) is optional. Enable the TSM addon for your WoW client and use the TSM Desktop App to sync AuctionDB data for your market. Click the **Source** button until it shows **TradeSkillMaster**, then click **Refresh Prices**. This reads the data available to the TSM addon and recalculates the route with the Auction House closed. [TSM Desktop App setup](https://support.tradeskillmaster.com/tsm-desktop-application/how-do-i-set-up-the-tsm-desktop-application)
+
+The **TSM price string** field accepts custom TSM expressions. The default, `first(dbminbuyout, dbmarket)`, uses the latest minimum buyout when available and falls back to market value. Click **Save price string** or press Enter to apply the expression and refresh. The source and expression are saved per character. Items without a usable quote from TSM have no TSM price.
+
+TSM supplies per-unit estimates. Current stock and price tiers come from live Auction House queries. Use **Calculate route** with the Auction House open to check tiers, and the shopping assistant will verify live listings before each purchase.
+
 ## Material availability
 
 The route, shopping list, and purchase assistant show special crafting requirements. By default the route waits until the skill needed to place a station. Enable **Use shared stations** for a profession if you can use a station another player placed. Engineering recipes that need a Gyromatic Micro-Adjustor can use one you already own or wait until skill 175 to make it.

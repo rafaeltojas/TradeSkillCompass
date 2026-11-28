@@ -186,12 +186,18 @@ local function PurchaseNote(purchase)
     if purchase.source == "Unpriced" then return "Stock or price unavailable" end
     if purchase.limited then return "Limited stock · check availability" end
     if purchase.own then return "Includes your listings" end
-    if purchase.estimated then return "Minimum price only" end
+    if purchase.estimated then
+        return planOptions.priceSource == "TradeSkillMaster" and "TSM unit price estimate" or "Minimum price only"
+    end
 end
 
 local function PriceScanHint()
-    return addon.UsingAuctionatorPrices() and "Run a Full Scan in Auctionator, then click Refresh Prices."
-        or "Open the Auction House and click Scan AH."
+    local source = addon.GetExternalPriceSource()
+    if source == "Auctionator" then return "Run a Full Scan in Auctionator, then click Refresh Prices." end
+    if source == "TradeSkillMaster" then
+        return "Check AuctionDB data and the TSM price string, then click Refresh Prices."
+    end
+    return "Open the Auction House and click Scan AH."
 end
 
 local function PlanStatus()
@@ -213,9 +219,14 @@ local function PlanStatus()
         end
         if plan.unpriced then notes[#notes + 1] = "Totals exclude unavailable quantities" end
         if plan.estimated then
-            notes[#notes + 1] = planOptions.priceSource == "Auctionator"
-                and "Auctionator minimum prices · listing quantities unverified"
-                or "Minimum-price estimate · Calculate at the AH for tiers"
+            local source = planOptions.priceSource
+            if source == "TradeSkillMaster" then
+                notes[#notes + 1] = "TSM unit price estimates · listing quantities unverified"
+            elseif source == "Auctionator" then
+                notes[#notes + 1] = "Auctionator minimum prices · listing quantities unverified"
+            else
+                notes[#notes + 1] = "Minimum-price estimate · Calculate at the AH for tiers"
+            end
         end
         if plan.priceCheckNote then notes[#notes + 1] = plan.priceCheckNote end
         if plan.unknownFees > 0 then
@@ -229,6 +240,9 @@ local function PlanStatus()
         end
         if #notes > 0 then return table.concat(notes, "  ·  "), COLORS.alert end
         if tab == "specialty" then
+            if planOptions.priceSource == "TradeSkillMaster" then
+                return "TSM prices estimate AH proceeds after a 5% fee.", COLORS.muted
+            end
             return "AH estimates use active listing prices and a 5% fee. Listed quantity is current supply.", COLORS.muted
         end
     end
@@ -298,8 +312,11 @@ end
 local function UpdateHeader()
     if not panel then return end
     local snapshot = addon.GetPriceSnapshot()
-    local usingAuctionator = addon.UsingAuctionatorPrices()
-    if usingAuctionator then
+    local source = addon.GetExternalPriceSource()
+    if source == "TradeSkillMaster" then
+        panel.scanInfo:SetText(snapshot and ("TradeSkillMaster · %d unit price estimates"):format(snapshot.count)
+            or "TradeSkillMaster · no prices available")
+    elseif source == "Auctionator" then
         panel.scanInfo:SetText(snapshot and ("Auctionator · %d saved prices"):format(snapshot.count)
             or "Auctionator · no saved prices")
     elseif snapshot then
@@ -309,10 +326,13 @@ local function UpdateHeader()
     end
     local scanning = addon.IsScanning()
     local shopping = addon.IsPurchaseQueueActive()
-    panel.priceSource:SetText(usingAuctionator and "Source: Auctionator" or "Source: Compass")
-    panel.priceSource:SetEnabled(addon.HasAuctionatorPriceAPI() and not scanning and not calculating and not shopping)
-    SetSelected(panel.priceSource, usingAuctionator)
-    panel.scanButton:SetText(scanning and "Cancel Scan" or usingAuctionator and "Refresh Prices" or "Scan AH")
+    local canChangeSource = not scanning and not calculating and not shopping
+    panel.priceSource:SetText("Source: " .. (source or "Compass"))
+    panel.priceSource:SetEnabled(canChangeSource and addon.HasExternalPriceSource())
+    SetSelected(panel.priceSource, source ~= nil)
+    panel.tsmSettings:SetShown(source == "TradeSkillMaster")
+    panel.tsmApply:SetEnabled(canChangeSource)
+    panel.scanButton:SetText(scanning and "Cancel Scan" or source and "Refresh Prices" or "Scan AH")
     panel.scanButton:SetEnabled(scanning or (not calculating and not shopping))
     panel.scanStatus:SetText(scanMessage or "")
     local status, statusColor = PlanStatus()
@@ -327,7 +347,7 @@ local function UpdateHeader()
     panel.sharedStations:SetChecked(sharedStations[profession] == true)
     local checking = addon.IsCheckingPrices()
     panel.calculate:SetText(checking and "Stop price check" or calculating and "Calculating…" or "Calculate route")
-    panel.calculate:SetEnabled(checking or ((snapshot ~= nil or usingAuctionator) and not calculating and not scanning))
+    panel.calculate:SetEnabled(checking or ((snapshot ~= nil or source == "Auctionator") and not calculating and not scanning))
     panel.reset:SetEnabled(not calculating)
     for id, button in pairs(panel.professions) do
         button.mark:SetShown(id == profession)
@@ -635,9 +655,11 @@ local function ShowSpecialties()
             action = function(row) ToggleStep(index, row) end,
         })
         if open then
+            local estimateNote = planOptions.priceSource == "TradeSkillMaster"
+                and "Some inputs use TSM unit price estimates." or "Some input costs use minimum prices from the saved scan."
             AddLine("Estimated AH proceeds per craft", "detail", {
                 indent = TEXT_COLUMN, total = offer.proceeds, metric = "AH",
-                note = offer.estimated and "Some input costs use minimum prices from the saved scan." or nil,
+                note = offer.estimated and estimateNote or nil,
             })
             if offer.unlock > 0 or offer.unknownFee then
                 AddLine(offer.unknownFee and "Training fee unavailable" or "One-time recipe cost included",
@@ -794,7 +816,10 @@ local function CopyShopping()
     if plan.unknownFees > 0 then
         lines[#lines + 1] = ("%d training cost(s) unavailable."):format(plan.unknownFees)
     end
-    if plan.estimated then lines[#lines + 1] = "Some AH costs use minimum prices only." end
+    if plan.estimated then
+        lines[#lines + 1] = planOptions.priceSource == "TradeSkillMaster"
+            and "Some AH costs use TSM unit price estimates." or "Some AH costs use minimum prices only."
+    end
     if plan.unpriced then lines[#lines + 1] = "Totals exclude unavailable quantities." end
     local requirement = RequirementNote(addon.GetRouteRequirements(plan))
     if requirement then lines[#lines + 1] = requirement end
@@ -839,15 +864,20 @@ local function RunCalculation(work, ...)
     end
 end
 
-Calculate = function(checkPrices)
+Calculate = function(checkPrices, refreshPrices)
     if calculating then
         calculateAgain = checkPrices and "live" or "saved"
         if addon.IsCheckingPrices() then addon.CancelPriceCheck() end
         return
     end
-    local snapshot = addon.RefreshPriceSnapshot()
+    local snapshot, priceError
+    if refreshPrices or addon.GetExternalPriceSource() ~= "TradeSkillMaster" then
+        snapshot, priceError = addon.RefreshPriceSnapshot()
+    else
+        snapshot = addon.GetPriceSnapshot()
+    end
     if not snapshot then
-        plan, planOptions, message = nil, nil, nil
+        plan, planOptions, message = nil, nil, priceError
         Render(true)
         return
     end
@@ -861,7 +891,8 @@ Calculate = function(checkPrices)
     panel.to:ClearFocus()
     overtimeRank, overtimePending = addon.GetWorkingOvertimeRank()
     calculating = true
-    message = snapshot.source == "Auctionator" and "Calculating with Auctionator prices…" or "Calculating with your saved scan…"
+    message = snapshot.source and ("Calculating with %s prices…"):format(snapshot.source)
+        or "Calculating with your saved scan…"
     UpdateHeader()
     local selected, useSharedStations = profession, sharedStations[profession]
     local function PricesReady(options)
@@ -907,11 +938,29 @@ Calculate = function(checkPrices)
 end
 
 local function TogglePriceSource()
-    TradeSkillCompassCharacterDB.priceSource = not addon.UsingAuctionatorPrices() and "auctionator" or nil
+    addon.CyclePriceSource()
+    panel.tsmPrice:SetText(addon.GetTSMPriceString())
+    panel.tsmPrice:ClearFocus()
     plan, planOptions, message, scanMessage = nil, nil, nil, nil
     panel.copyBox:Hide()
     Render(true)
-    Calculate()
+    Calculate(false, true)
+end
+
+local function ApplyTSMPriceString()
+    if not panel.tsmApply:IsEnabled() then return end
+    local valid, err = addon.SetTSMPriceString(panel.tsmPrice:GetText())
+    if not valid then
+        message = err
+        UpdateHeader()
+        return
+    end
+    panel.tsmPrice:SetText(addon.GetTSMPriceString())
+    panel.tsmPrice:ClearFocus()
+    plan, planOptions, message = nil, nil, nil
+    panel.copyBox:Hide()
+    Render(true)
+    Calculate(false, true)
 end
 
 local function Edit(parent, value, x, y)
@@ -941,7 +990,7 @@ local function SelectProfession(id, label)
     panel.copyBox:Hide()
     plan, expanded, shoppingExpanded, message = nil, nil, nil, nil
     Render(true)
-    if addon.GetPriceSnapshot() or addon.UsingAuctionatorPrices() then Calculate() end
+    if addon.GetPriceSnapshot() or addon.GetExternalPriceSource() == "Auctionator" then Calculate() end
 end
 
 local function CreateCopyBox()
@@ -1164,16 +1213,16 @@ local function CreatePanel()
     panel.scanInfo = Label(header, "GameFontHighlightSmall", 302, COLORS.muted)
     panel.scanInfo:SetPoint("LEFT", 2, 0)
     panel.scanStatus = Label(header, "GameFontHighlightSmall", 222, COLORS.muted)
-    panel.scanStatus:SetPoint("RIGHT", -291, 0)
+    panel.scanStatus:SetPoint("RIGHT", -307, 0)
     panel.scanStatus:SetJustifyH("RIGHT")
-    panel.priceSource = Button(header, "Source: Compass", 148, 32, TogglePriceSource)
+    panel.priceSource = Button(header, "Source: Compass", 172, 32, TogglePriceSource)
     panel.priceSource:SetPoint("RIGHT", -126, 0)
-    AddHint(panel.priceSource, "Price source", "Switch between the Compass scan and saved prices from Auctionator when it is enabled.")
+    AddHint(panel.priceSource, "Price source", "Switch between the Compass scan, Auctionator and TradeSkillMaster when available.")
     panel.scanButton = Button(header, "Scan AH", 115, 32, function()
-        if addon.UsingAuctionatorPrices() then Calculate() else addon.ToggleScan() end
+        if addon.GetExternalPriceSource() then Calculate(false, true) else addon.ToggleScan() end
     end, true)
     panel.scanButton:SetPoint("RIGHT", -4, 0)
-    AddHint(panel.scanButton, "Refresh auction prices", "Scan at the Auction House in Compass mode. In Auctionator mode, read saved prices without starting a scan.")
+    AddHint(panel.scanButton, "Refresh auction prices", "Scan at the Auction House in Compass mode. Auctionator and TSM can refresh prices with the Auction House closed.")
     local sidebar = AuctionInset(panel, "auctionhouse-background-categories")
     sidebar:SetPoint("TOPLEFT", 16, -86)
     sidebar:SetPoint("BOTTOMLEFT", 16, 16)
@@ -1241,6 +1290,27 @@ local function CreatePanel()
     stationLabel:SetPoint("LEFT", useStations, "RIGHT", 2, 0)
     stationLabel:SetText("Use shared stations")
     AddHint(useStations, "Use shared stations", "Include recipes that need a station another player can place before you reach its skill requirement. Check station access before buying materials.")
+
+    panel.tsmSettings = CreateFrame("Frame", nil, sidebar)
+    panel.tsmSettings:SetPoint("TOPLEFT", 13, -432)
+    panel.tsmSettings:SetSize(148, 76)
+    local tsmLabel = Label(panel.tsmSettings, "GameFontNormalSmall", 148, COLORS.gold)
+    tsmLabel:SetPoint("TOPLEFT")
+    tsmLabel:SetText("TSM price string")
+    panel.tsmPrice = CreateFrame("EditBox", nil, panel.tsmSettings, "InputBoxTemplate")
+    panel.tsmPrice:SetPoint("TOPLEFT", 0, -16)
+    panel.tsmPrice:SetSize(148, 26)
+    panel.tsmPrice:SetFontObject(GameFontHighlight)
+    panel.tsmPrice:SetTextInsets(5, 5, 0, 0)
+    panel.tsmPrice:SetAutoFocus(false)
+    panel.tsmPrice:SetText(addon.GetTSMPriceString())
+    panel.tsmPrice:SetScript("OnEnterPressed", ApplyTSMPriceString)
+    panel.tsmPrice:SetScript("OnEscapePressed", function(input)
+        input:SetText(addon.GetTSMPriceString())
+        input:ClearFocus()
+    end)
+    panel.tsmApply = Button(panel.tsmSettings, "Save price string", 148, 25, ApplyTSMPriceString)
+    panel.tsmApply:SetPoint("TOPLEFT", 0, -47)
 
     panel.professionName = Label(panel, "GameFontNormalLarge", 450, COLORS.gold)
     panel.professionName:SetPoint("TOPLEFT", MAIN_X, -86)
@@ -1379,6 +1449,7 @@ local function CreatePanel()
         addon.CancelPriceCheck()
         panel.from:ClearFocus()
         panel.to:ClearFocus()
+        panel.tsmPrice:ClearFocus()
         panel.copyBox:Hide()
         if addon.ClosePurchaseQueue() then panel.purchaseCover:Hide() end
     end)
@@ -1397,7 +1468,7 @@ function addon.OpenPanel()
     else
         panel:Show()
         addon.OnTrainingUpdated()
-        if addon.UsingAuctionatorPrices() or plan and (planOptions.workingOvertimeRank or 0) ~= OvertimeRankForPlan() then
+        if addon.GetExternalPriceSource() or plan and (planOptions.workingOvertimeRank or 0) ~= OvertimeRankForPlan() then
             Calculate()
         else
             UpdateHeader()
