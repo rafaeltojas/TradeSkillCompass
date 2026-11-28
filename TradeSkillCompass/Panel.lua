@@ -85,31 +85,36 @@ local function Label(parent, font, width, color)
     return label
 end
 
-local function Fill(parent, layer, color, inset)
-    local texture = parent:CreateTexture(nil, layer)
+local function Fill(parent, layer, color, inset, sublevel)
+    local texture = parent:CreateTexture(nil, layer, nil, sublevel or 0)
     texture:SetPoint("TOPLEFT", parent, "TOPLEFT", inset or 0, -(inset or 0))
     texture:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -(inset or 0), inset or 0)
-    texture:SetColorTexture(unpack(color))
+    texture:SetColorTexture(color[1], color[2], color[3], 1)
     return texture
 end
 
-local WINDOW = {
-    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
-    tile = true, tileSize = 32, edgeSize = 24,
-    insets = {left = 5, right = 5, top = 5, bottom = 5},
-}
-local INSET = {
-    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-    tile = true, tileSize = 32, edgeSize = 12,
-    insets = {left = 3, right = 3, top = 3, bottom = 3},
-}
+local function Atlas(parent, layer, name, inset)
+    local art = parent:CreateTexture(nil, layer)
+    art:SetAtlas(name, false)
+    art:SetPoint("TOPLEFT", inset or 0, -(inset or 0))
+    art:SetPoint("BOTTOMRIGHT", -(inset or 0), inset or 0)
+    return art
+end
 
-local function Framed(parent, name, backdrop)
-    local frame = CreateFrame("Frame", name, parent, "BackdropTemplate")
-    frame:SetBackdrop(backdrop)
-    if backdrop == INSET then frame:SetBackdropBorderColor(0.66, 0.51, 0.30) end
+local function AuctionWindow(parent, name, title)
+    local frame = CreateFrame("Frame", name, parent, "PortraitFrameTemplate")
+    -- Native rock and frame art can contain alpha. Back all of it with solid color.
+    Fill(frame, "BACKGROUND", COLORS.surface, 0, -8)
+    frame:SetTitle(title)
+    frame:SetPortraitToAsset("Interface\\AddOns\\" .. addonName .. "\\CompassIcon")
+    frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
+    return frame
+end
+
+local function AuctionInset(parent, backgroundAtlas)
+    local frame = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+    Fill(frame, "BACKGROUND", COLORS.surface, 0, -8)
+    if backgroundAtlas then Atlas(frame, "BACKGROUND", backgroundAtlas, 3) end
     return frame
 end
 
@@ -124,13 +129,6 @@ end
 
 local function SetSelected(button, selected)
     if selected and button:IsEnabled() then button:LockHighlight() else button:UnlockHighlight() end
-end
-
-local function CloseButton(parent, click)
-    local button = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
-    button:SetSize(32, 32)
-    button:SetScript("OnClick", click)
-    return button
 end
 
 local function FramedIcon(parent, texture, size, x)
@@ -246,7 +244,6 @@ local function SetCard(card, title, cost, metric)
     card.value:SetText(Money(cost, metric == "net"))
     card.value:SetTextColor(unpack(amount.color))
     card.fill:SetColorTexture(unpack(amount.fill))
-    card:SetBackdropBorderColor(amount.color[1] * 0.75, amount.color[2] * 0.75, amount.color[3] * 0.75)
 end
 
 local function OvertimeRankForPlan()
@@ -277,23 +274,24 @@ local function UpdateTableHeader()
     local stages = route or shoppingView == "steps"
     local trainers = tab == "trainers"
     columns.frame:SetShown(plan ~= nil or trainers)
+    local start = stages and not trainers and TEXT_COLUMN - 8 or 0
+    columns.title:SetPoint("LEFT", columns.frame, "LEFT", start, 0)
+    columns.title:SetWidth((trainers and LIST_WIDTH or LIST_WIDTH + COUNT_OFFSET - 60) - start)
     columns.count:SetShown(not trainers)
     columns.price:SetShown(not trainers)
     columns.total:SetShown(not trainers)
     if trainers then
         columns.skill:Hide()
         columns.title:SetText("Rank and training location")
-        columns.title:SetPoint("LEFT", 15, 0)
         return
     end
     columns.skill:SetShown(stages)
     columns.title:SetText(route and "Recipe" or (stages and "Step / item" or "Item"))
-    columns.title:SetPoint("LEFT", stages and TEXT_COLUMN or 15, 0)
     columns.count:SetText(specialty and "Listed" or route and "Crafts" or "Qty")
     columns.price:SetText(specialty and "First craft" or route and "Cash" or "Avg. unit price")
     columns.total:SetText(specialty and "Est. AH net" or route and "Net" or "Subtotal")
-    columns.price:SetTextColor(unpack(route and AMOUNTS.cash.color or COLORS.muted))
-    columns.total:SetTextColor(unpack(route and AMOUNTS.net.color or COLORS.text))
+    columns.price.Text:SetTextColor(unpack(route and AMOUNTS.cash.color or COLORS.muted))
+    columns.total.Text:SetTextColor(unpack(route and AMOUNTS.net.color or COLORS.text))
 end
 
 local function UpdateHeader()
@@ -331,9 +329,8 @@ local function UpdateHeader()
     panel.calculate:SetEnabled(checking or ((snapshot ~= nil or usingAuctionator) and not calculating and not scanning))
     panel.reset:SetEnabled(not calculating)
     for id, button in pairs(panel.professions) do
-        SetSelected(button, id == profession)
         button.mark:SetShown(id == profession)
-        button.label:SetTextColor(unpack(id == profession and COLORS.gold or COLORS.text))
+        button.label:SetTextColor(unpack(id == profession and COLORS.text or COLORS.gold))
     end
     SetSelected(panel.netMode, not compareCash)
     SetSelected(panel.cashMode, compareCash)
@@ -374,8 +371,10 @@ local function AddLine(title, kind, data)
         row = CreateFrame("Button", nil, panel.content)
         row:SetWidth(LIST_WIDTH)
         row.fill = Fill(row, "BACKGROUND", COLORS.surface)
-        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        row:GetHighlightTexture():SetAlpha(0.35)
+        Atlas(row, "BORDER", index % 2 == 0 and "auctionhouse-rowstripe-2" or "auctionhouse-rowstripe-1")
+        Atlas(row, "HIGHLIGHT", "auctionhouse-ui-row-highlight"):SetBlendMode("ADD")
+        row.selection = Atlas(row, "ARTWORK", "auctionhouse-ui-row-select")
+        row.selection:SetBlendMode("ADD")
         row.marker = row:CreateTexture(nil, "ARTWORK")
         row.marker:SetSize(16, 16)
         row.marker:SetPoint("LEFT", 12, 0)
@@ -441,6 +440,7 @@ local function AddLine(title, kind, data)
         row.marker:SetTexture(data.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
     end
     row.marker:SetShown(isStep)
+    row.selection:SetShown(data.open == true)
     row.range:SetText(data.range or "")
     row.range:SetShown(data.range ~= nil)
     row.quantity:SetText(data.quantity or "")
@@ -735,8 +735,7 @@ Render = function(reset)
     panel.shoppingActions:SetShown(showShopping)
     panel.reset:SetShown(tab == "route" and excluded[profession] ~= nil and next(excluded[profession]) ~= nil)
     local top = showShopping and -292 or -252
-    panel.columns.frame:SetPoint("TOPLEFT", MAIN_X, top)
-    panel.scroll:SetPoint("TOPLEFT", MAIN_X, top - 28)
+    panel.results:SetPoint("TOPLEFT", MAIN_X - 4, top)
     panel.lineCount, panel.contentHeight = 0, 0
     panel.shoppingGroups = nil
     panel.stepOffsets = {}
@@ -930,30 +929,16 @@ local function SelectProfession(id, label)
     if addon.GetPriceSnapshot() or addon.UsingAuctionatorPrices() then Calculate() end
 end
 
-local function DialogTitle(parent, text)
-    local plaque = parent:CreateTexture(nil, "ARTWORK")
-    plaque:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
-    plaque:SetSize(312, 60)
-    plaque:SetPoint("TOP", 0, 6)
-    local title = Label(parent, "GameFontNormalLarge", 260, COLORS.gold)
-    title:SetPoint("TOP", 0, -12)
-    title:SetJustifyH("CENTER")
-    title:SetText(text)
-end
-
 local function CreateCopyBox()
-    local popup = Framed(panel, "TradeSkillCompassCopyBox", WINDOW)
+    local popup = AuctionWindow(panel, addonName .. "CopyBox", "Copy shopping list")
     popup:SetSize(626, 362)
     popup:SetPoint("CENTER")
     popup:SetFrameStrata("FULLSCREEN_DIALOG")
     popup:EnableMouse(true)
-    DialogTitle(popup, "Copy shopping list")
     local hint = Label(popup, "GameFontHighlightSmall", 350, COLORS.muted)
-    hint:SetPoint("TOPLEFT", 22, -45)
+    hint:SetPoint("TOPLEFT", 65, -39)
     hint:SetText("Press Ctrl+C to copy the selected text.")
-    local close = CloseButton(popup, function() popup:Hide() end)
-    close:SetPoint("TOPRIGHT", -5, -5)
-    local inset = Framed(popup, nil, INSET)
+    local inset = AuctionInset(popup, "auctionhouse-background-index")
     inset:SetPoint("TOPLEFT", 16, -64)
     inset:SetPoint("BOTTOMRIGHT", -16, 14)
     local scroll = CreateFrame("ScrollFrame", nil, inset, "UIPanelScrollFrameTemplate")
@@ -998,14 +983,11 @@ local function CreatePurchaseBox()
     cover:SetAllPoints()
     cover:SetFrameStrata("FULLSCREEN_DIALOG")
     cover:EnableMouse(true)
-    Fill(cover, "BACKGROUND", {0, 0, 0, 0.65})
-
-    local box = Framed(cover, nil, WINDOW)
+    local box = AuctionWindow(cover, addonName .. "PurchaseBox", "Buy from Auction House")
     box:SetSize(558, 266)
     box:SetPoint("CENTER")
-    DialogTitle(box, "Buy from Auction House")
-    box.scope = Label(box, "GameFontHighlight", 520, COLORS.text)
-    box.scope:SetPoint("TOPLEFT", 18, -47)
+    box.scope = Label(box, "GameFontHighlight", 472, COLORS.text)
+    box.scope:SetPoint("TOPLEFT", 65, -43)
     box.progress = Label(box, "GameFontHighlightSmall", 520, COLORS.muted)
     box.progress:SetPoint("TOPLEFT", 18, -71)
     box.item = Label(box, "GameFontNormalLarge", 520, COLORS.text)
@@ -1044,10 +1026,10 @@ local function CreatePurchaseBox()
     box.to:SetScript("OnEnterPressed", SearchSelection)
     box.from:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box) end)
     box.to:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box) end)
-    box.close = CloseButton(box, function()
+    box.close = box.CloseButton
+    box.close:SetScript("OnClick", function()
         if addon.ClosePurchaseQueue() then cover:Hide() end
     end)
-    box.close:SetPoint("TOPRIGHT", -5, -5)
     box.search = Button(box, "Find listings", 156, 32, SearchSelection, true)
     box.search:SetPoint("BOTTOMRIGHT", -18, 16)
     box.action = Button(box, "Confirm purchase", 156, 32, addon.ActOnPurchase, true)
@@ -1115,11 +1097,10 @@ end
 
 local CARD_WIDTH = (LIST_WIDTH - 16) / 3
 local function CostCard(column)
-    local card = Framed(panel, nil, INSET)
+    local card = AuctionInset(panel)
     card:SetSize(CARD_WIDTH, 60)
     card:SetPoint("TOPLEFT", MAIN_X + (column - 1) * (CARD_WIDTH + 8), -183)
     card.fill = Fill(card, "ARTWORK", COLORS.surface, 5)
-    card.fill:SetAlpha(0.75)
     card.label = Label(card, "GameFontHighlightSmall", CARD_WIDTH - 27, COLORS.muted)
     card.label:SetPoint("TOPLEFT", 15, -10)
     card.value = Label(card, "GameFontNormalLarge", CARD_WIDTH - 27, COLORS.text)
@@ -1133,45 +1114,52 @@ local function FieldLabel(title, x)
     label:SetText(title)
 end
 
+local function ColumnHeader(parent, left, right, align, inset)
+    local cell = CreateFrame("Button", nil, parent, "ColumnDisplayButtonShortTemplate")
+    cell:SetWidth(right - left)
+    cell:SetPoint("LEFT", parent, "LEFT", left, 0)
+    cell:EnableMouse(false)
+    cell.Text:ClearAllPoints()
+    cell.Text:SetPoint("LEFT", inset or 8, 0)
+    cell.Text:SetPoint("RIGHT", -13, 0)
+    cell.Text:SetJustifyH(align)
+    return cell
+end
+
 local function CreatePanel()
-    panel = Framed(UIParent, "TradeSkillCompassPanel", WINDOW)
+    panel = AuctionWindow(UIParent, addonName .. "Panel", "TradeSkill Compass")
     panel:SetSize(WIDTH, HEIGHT)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
+    panel:SetClampRectInsets(-6, 5, 9, -32)
     panel:SetMovable(true)
     panel:EnableMouse(true)
     table.insert(UISpecialFrames, panel:GetName())
-    local header = Framed(panel, nil, INSET)
-    header:SetPoint("TOPLEFT", 9, -9)
-    header:SetPoint("TOPRIGHT", -9, -9)
-    header:SetHeight(62)
-    header:EnableMouse(true)
-    header:RegisterForDrag("LeftButton")
-    header:SetScript("OnDragStart", function() panel:StartMoving() end)
-    header:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
-    FramedIcon(header, "Interface\\AddOns\\" .. addonName .. "\\CompassIcon", 39, 14)
-
-    local title = Label(header, "GameFontNormalLarge", 280, COLORS.gold)
-    title:SetPoint("TOPLEFT", 66, -12)
-    title:SetText("TradeSkill Compass")
+    local header = CreateFrame("Frame", nil, panel)
+    header:SetPoint("TOPLEFT", 65, -24)
+    header:SetPoint("TOPRIGHT", -16, -24)
+    header:SetHeight(48)
+    for _, handle in ipairs({header, panel.TitleContainer}) do
+        handle:EnableMouse(true)
+        handle:RegisterForDrag("LeftButton")
+        handle:SetScript("OnDragStart", function() panel:StartMoving() end)
+        handle:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
+    end
     panel.scanInfo = Label(header, "GameFontHighlightSmall", 302, COLORS.muted)
-    panel.scanInfo:SetPoint("TOPLEFT", 67, -36)
+    panel.scanInfo:SetPoint("LEFT", 2, 0)
     panel.scanStatus = Label(header, "GameFontHighlightSmall", 222, COLORS.muted)
-    panel.scanStatus:SetPoint("RIGHT", -341, 0)
+    panel.scanStatus:SetPoint("RIGHT", -291, 0)
     panel.scanStatus:SetJustifyH("RIGHT")
     panel.priceSource = Button(header, "Source: Compass", 148, 32, TogglePriceSource)
-    panel.priceSource:SetPoint("RIGHT", -175, 0)
+    panel.priceSource:SetPoint("RIGHT", -126, 0)
     AddHint(panel.priceSource, "Price source", "Switch between the Compass scan and saved prices from Auctionator when it is enabled.")
     panel.scanButton = Button(header, "Scan AH", 115, 32, function()
         if addon.UsingAuctionatorPrices() then Calculate() else addon.ToggleScan() end
     end, true)
-    panel.scanButton:SetPoint("RIGHT", -50, 0)
+    panel.scanButton:SetPoint("RIGHT", -4, 0)
     AddHint(panel.scanButton, "Refresh auction prices", "Scan at the Auction House in Compass mode. In Auctionator mode, read saved prices without starting a scan.")
-    local close = CloseButton(header, function() panel:Hide() end)
-    close:SetPoint("RIGHT", -8, 0)
-
-    local sidebar = Framed(panel, nil, INSET)
+    local sidebar = AuctionInset(panel, "auctionhouse-background-categories")
     sidebar:SetPoint("TOPLEFT", 16, -86)
     sidebar:SetPoint("BOTTOMLEFT", 16, 16)
     sidebar:SetWidth(174)
@@ -1184,12 +1172,10 @@ local function CreatePanel()
         local button = CreateFrame("Button", nil, sidebar)
         button:SetSize(158, 36)
         button:SetPoint("TOPLEFT", 8, -37 - (index - 1) * 39)
-        button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        button:GetHighlightTexture():SetAlpha(0.6)
-        button.mark = button:CreateTexture(nil, "ARTWORK")
-        button.mark:SetSize(2, 24)
-        button.mark:SetPoint("LEFT", 1, 0)
-        button.mark:SetColorTexture(unpack(COLORS.gold))
+        Atlas(button, "BACKGROUND", "auctionhouse-nav-button")
+        Atlas(button, "HIGHLIGHT", "auctionhouse-nav-button-highlight")
+        button.mark = Atlas(button, "ARTWORK", "auctionhouse-nav-button-select")
+        button.mark:SetBlendMode("ADD")
         button.label = Label(button, "GameFontHighlight", 110)
         button.label:SetPoint("LEFT", 43, 0)
         button.label:SetText(name)
@@ -1301,21 +1287,27 @@ local function CreatePanel()
     panel.reset:SetPoint("BOTTOMLEFT", 12, 15)
     panel.reset:Hide()
 
-    local columns = Framed(panel, nil, INSET)
-    columns:SetSize(LIST_WIDTH, 27)
+    panel.results = AuctionInset(panel, "auctionhouse-background-index")
+    panel.results:SetPoint("BOTTOMRIGHT", -11, 35)
+    local columns = CreateFrame("Frame", nil, panel.results)
+    columns:SetSize(LIST_WIDTH, 19)
+    columns:SetPoint("TOPLEFT", 4, -4)
+    local skillEnd = TEXT_COLUMN - 8
+    local recipeEnd = LIST_WIDTH + COUNT_OFFSET - 60
+    local countEnd = LIST_WIDTH + COUNT_OFFSET + 13
+    local priceEnd = LIST_WIDTH + PRICE_OFFSET + 13
     panel.columns = {
         frame = columns,
-        skill = Label(columns, "GameFontHighlightSmall", 64, COLORS.muted),
-        title = Label(columns, "GameFontHighlightSmall", 220, COLORS.muted),
-        count = NumberColumn(columns, 57, COUNT_OFFSET),
-        price = NumberColumn(columns, 113, PRICE_OFFSET),
-        total = NumberColumn(columns, 113, TOTAL_OFFSET),
+        skill = ColumnHeader(columns, 0, skillEnd, "LEFT", 36),
+        title = ColumnHeader(columns, skillEnd, recipeEnd, "LEFT"),
+        count = ColumnHeader(columns, recipeEnd, countEnd, "RIGHT"),
+        price = ColumnHeader(columns, countEnd, priceEnd, "RIGHT"),
+        total = ColumnHeader(columns, priceEnd, LIST_WIDTH, "RIGHT"),
     }
-    panel.columns.skill:SetPoint("LEFT", 36, 0)
     panel.columns.skill:SetText("Skill")
-    panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-    panel.scroll:SetPoint("BOTTOMRIGHT", -36, 77)
-    Fill(panel.scroll, "BACKGROUND", COLORS.surface):SetAlpha(0.88)
+    panel.scroll = CreateFrame("ScrollFrame", nil, panel.results, "UIPanelScrollFrameTemplate")
+    panel.scroll:SetPoint("TOPLEFT", columns, "BOTTOMLEFT", 0, -2)
+    panel.scroll:SetPoint("BOTTOMRIGHT", panel.results, "BOTTOMRIGHT", -25, 5)
     panel.content = CreateFrame("Frame", nil, panel.scroll)
     panel.content:SetSize(LIST_WIDTH, 1)
     panel.content:SetPoint("TOPLEFT", panel.scroll, "TOPLEFT")
@@ -1334,14 +1326,14 @@ local function CreatePanel()
         button:SetText(caption)
         PanelTemplates_TabResize(button, 0, width)
         if previousTab then button:SetPoint("LEFT", previousTab, "RIGHT", 12, 0)
-        else button:SetPoint("TOPLEFT", panel.scroll, "BOTTOMLEFT", -3, -1) end
+        else button:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, -28) end
         button:SetScript("OnClick", function()
             if tab ~= key then tab = key; Render(true) end
         end)
         panel.tabs[key], previousTab = button, button
     end
 
-    panel.empty = CreateFrame("Frame", nil, panel)
+    panel.empty = CreateFrame("Frame", nil, panel.scroll)
     panel.empty:SetSize(490, 76)
     panel.empty:SetPoint("CENTER", panel.scroll)
     panel.emptyTitle = Label(panel.empty, "GameFontNormalLarge", 460, COLORS.text)
@@ -1363,7 +1355,7 @@ local function CreatePanel()
         if addon.ClosePurchaseQueue() then panel.purchaseCover:Hide() end
     end)
     local function FitToScreen()
-        panel:SetScale(math.min(1, (UIParent:GetWidth() - 28) / WIDTH, (UIParent:GetHeight() - 28) / HEIGHT))
+        panel:SetScale(math.min(1, (UIParent:GetWidth() - 28) / WIDTH, (UIParent:GetHeight() - 74) / HEIGHT))
     end
     panel:HookScript("OnShow", FitToScreen)
     FitToScreen()
