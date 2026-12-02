@@ -2,6 +2,8 @@
 
 Plan profession leveling from 1 to 300 in World of Warcraft: Forever. Use Auction House prices, vendor prices and the materials in your bags and bank to choose recipes and build a shopping list.
 
+[What's new in each version](CHANGELOG.md)
+
 ## Download and install
 
 1. Open the [latest release](https://github.com/rafaeltojas/TradeSkillCompass/releases/latest) and download the **TradeSkillCompass-x.y.z.zip** file under **Assets**.

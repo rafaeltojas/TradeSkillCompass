@@ -1,0 +1,49 @@
+# What's new in TradeSkill Compass
+
+## 1.8.2
+
+The **Sell crafts on AH** option now explains where its estimate comes from. Auctionator records the lowest asking price. An item listed for 5 gold might sell for less or never sell.
+
+## 1.8.1
+
+Fixed **Shop this recipe** sometimes doing nothing. If an Auction House scan or route calculation is still running, the shopping window now opens and tells you what it is waiting for.
+
+## 1.8.0
+
+Turn on **Sell crafts on AH** to see how much gold you might recover by selling leftover crafts. The estimate uses Auctionator prices and deducts the 5% auction fee.
+
+## 1.7.14
+
+Your route now tells you how many materials to craft and keep for later steps, such as Rough Blasting Powder for dynamite. **Shop this recipe** also stopped adding materials from unrelated steps.
+
+## 1.7.13
+
+Profession icons, names and highlights now line up with their buttons, making it easier to see which profession you have selected.
+
+## 1.7.12
+
+The route now includes known fees for learning recipes. You can see those costs before visiting a trainer.
+
+## 1.7.11
+
+The planner now has a solid Auction House-style background so you can read prices and recipes against any scenery.
+
+## 1.7.10
+
+Fixed inflated material costs across professions. For example, the planner could price a Truesilver Rod at 99 gold even when cheaper rods were listed.
+
+## 1.7.9
+
+Fixed overlapping controls and a problem that could leave the planner stuck after an interrupted Auction House scan.
+
+## 1.7.8
+
+The planner now uses familiar WoW-style windows, buttons and tabs for switching between your route and shopping list.
+
+## 1.7.7
+
+The route now tells you when to learn the next profession rank and where your faction can train it.
+
+## 1.7.6
+
+The first GitHub release lets you plan a profession from skill 1 to 300 and build a shopping list using auction prices, vendor prices and materials you already own.

@@ -49,3 +49,7 @@ jobs:
           fi
           gh release upload "$tag" "$zip" --clobber
           gh release edit "$tag" --draft=false
+      - name: Publish player-facing notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/sync_release_notes.py
