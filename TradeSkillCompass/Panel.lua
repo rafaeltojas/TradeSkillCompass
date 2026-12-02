@@ -324,6 +324,10 @@ local function UpdateHeader()
     panel.disenchant:SetEnabled(canDisenchant)
     panel.disenchant:SetChecked(canDisenchant and TradeSkillCompassCharacterDB.includeDisenchant == true)
     panel.disenchantLabel:SetTextColor(unpack(canDisenchant and COLORS.text or COLORS.quiet))
+    local canAuction = addon.HasAuctionatorPriceAPI()
+    panel.resale:SetEnabled(canAuction)
+    panel.resale:SetChecked(canAuction and TradeSkillCompassCharacterDB.auctionResale == true)
+    panel.resaleLabel:SetTextColor(unpack(canAuction and COLORS.text or COLORS.quiet))
     panel.sharedStations:SetChecked(sharedStations[profession] == true)
     local checking = addon.IsCheckingPrices()
     panel.calculate:SetText(checking and "Stop price check" or calculating and "Calculating…" or "Calculate route")
@@ -349,8 +353,12 @@ local function UpdateHeader()
     else
         SetCard(panel.cashCard, "Cash needed", plan and plan.gross, "cash")
         local includeDisenchant = planOptions and planOptions.includeDisenchant
-        SetCard(panel.vendorCard, includeDisenchant and "Estimated return" or "Vendor return",
-            plan and plan.vendor + plan.disenchant, "resale")
+        if plan and planOptions.auctionResale then
+            SetCard(panel.vendorCard, "Est. AH return", plan.auction, "resale")
+        else
+            SetCard(panel.vendorCard, includeDisenchant and "Estimated return" or "Vendor return",
+                plan and plan.vendor + plan.disenchant, "resale")
+        end
         SetCard(panel.netCard, "Net result", plan and -plan.net, "net")
     end
     UpdateTableHeader()
@@ -608,15 +616,24 @@ local function ShowRoute()
             ShowEssenceConversions(step, TEXT_COLUMN)
             for _, purchase in ipairs(SortedPurchases(step.buys)) do AddPurchaseLine(purchase, TEXT_COLUMN) end
             if not step.preparation then
-                AddLine(step.recover == "disenchant" and "Estimated disenchant return" or "Vendor return", "detail", {
+                local selling = step.recover == "auction"
+                local returnLabel = selling and ("Est. AH return · %d to sell"):format(step.sellQuantity)
+                    or step.recover == "disenchant" and "Estimated disenchant return" or "Vendor return"
+                if step.sellQuantity == 0 then returnLabel = "Reserved for later crafts" end
+                if planOptions.auctionResale and not step.recipe.output then returnLabel = "No item to auction" end
+                AddLine(returnLabel, "detail", {
                     indent = TEXT_COLUMN, total = step.returned, metric = "resale",
-                    note = ("End-of-step skill-up chance ~%d%%"):format(math.floor(step.chance * 100 + 0.5)),
+                    note = (step.noAuctionPrice and "No Auctionator quote. " or "")
+                        .. ("End-of-step skill-up chance ~%d%%"):format(math.floor(step.chance * 100 + 0.5)),
                 })
-                if step.disenchantValue then
-                    local useDisenchant = step.recover == "disenchant"
-                    AddLine(useDisenchant and "Vendor alternative" or "Estimated disenchant alternative", "detail", {
-                        indent = TEXT_COLUMN, total = useDisenchant and step.vendorValue or step.disenchantValue,
-                        metric = "resale",
+                if step.sellQuantity and step.sellQuantity > 0 and step.recover ~= "vendor" then
+                    AddLine("Vendor alternative", "detail", {
+                        indent = TEXT_COLUMN, total = step.vendorValue, metric = "resale",
+                    })
+                end
+                if step.disenchantValue and step.sellQuantity > 0 and step.recover ~= "disenchant" then
+                    AddLine("Estimated disenchant alternative", "detail", {
+                        indent = TEXT_COLUMN, total = step.disenchantValue, metric = "resale",
                     })
                 end
                 for _, alternative in ipairs(step.alternatives or {}) do
@@ -823,6 +840,9 @@ local function CopyShopping()
     }
     if plan.disenchant > 0 then
         lines[#lines + 1] = "Estimated disenchant return · " .. Money(plan.disenchant)
+    end
+    if planOptions.auctionResale then
+        lines[#lines + 1] = "Estimated AH return (Auctionator, after 5% fee) · " .. Money(plan.auction)
     end
     if plan.unknownFees > 0 then
         lines[#lines + 1] = ("%d training cost(s) unavailable."):format(plan.unknownFees)
@@ -1264,9 +1284,23 @@ local function CreatePanel()
     panel.disenchantLabel:SetText("Disenchant return")
     AddHint(disenchant, "Disenchant return", "Requires Enchanting on this character. Uses estimated material sale value after the 5% fee when it exceeds vendor value.")
 
+    local resale = CreateFrame("CheckButton", nil, sidebar, "UICheckButtonTemplate")
+    resale:SetSize(26, 26)
+    resale:SetPoint("TOPLEFT", 12, -391)
+    resale:SetHitRectInsets(0, -125, 0, 0)
+    resale:SetScript("OnClick", function(self)
+        TradeSkillCompassCharacterDB.auctionResale = self:GetChecked() and true or false
+        if plan or calculating then Calculate() end
+    end)
+    panel.resale = resale
+    panel.resaleLabel = Label(resale, "GameFontHighlightSmall", 125)
+    panel.resaleLabel:SetPoint("LEFT", resale, "RIGHT", 2, 0)
+    panel.resaleLabel:SetText("Sell crafts on AH")
+    AddHint(resale, "Sell crafts on AH", "Use Auctionator's saved prices for leftover tradable crafts, after a 5% fee. Assumes every listed unit sells. Other items use vendor or enabled disenchant returns. Requires Auctionator.")
+
     local useStations = CreateFrame("CheckButton", nil, sidebar, "UICheckButtonTemplate")
     useStations:SetSize(26, 26)
-    useStations:SetPoint("TOPLEFT", 12, -391)
+    useStations:SetPoint("TOPLEFT", 12, -420)
     useStations:SetHitRectInsets(0, -125, 0, 0)
     useStations:SetScript("OnClick", function(self)
         sharedStations[profession] = self:GetChecked() and true or nil
@@ -1303,7 +1337,7 @@ local function CreatePanel()
     panel.netMode:SetPoint("TOPLEFT", MAIN_X + 150, -137)
     panel.cashMode = Button(panel, "Upfront", 79, 30, function() SetCostMode(true) end)
     panel.cashMode:SetPoint("LEFT", panel.netMode, "RIGHT", 3, 0)
-    AddHint(panel.netMode, "Net cost", "Find a route with low costs after vendor and enabled disenchant returns.")
+    AddHint(panel.netMode, "Net cost", "Find a route with low costs after the selected sale or disenchant returns.")
     AddHint(panel.cashMode, "Upfront cost", "Find the route that requires the least gold to start.")
 
     local green = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
@@ -1325,6 +1359,23 @@ local function CreatePanel()
     panel.calculate:SetPoint("TOPRIGHT", -36, -137)
 
     panel.cashCard, panel.vendorCard, panel.netCard = CostCard(1), CostCard(2), CostCard(3)
+    panel.vendorCard:EnableMouse(true)
+    panel.vendorCard:SetScript("OnEnter", function(self)
+        if tab == "shopping" or not plan or not planOptions.auctionResale then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Estimated returns")
+        GameTooltip:AddDoubleLine("Auction House (after 5% fee)", Money(plan.auction))
+        GameTooltip:AddDoubleLine("Vendor", Money(plan.vendor))
+        GameTooltip:AddDoubleLine("Disenchant", Money(plan.disenchant))
+        GameTooltip:AddDoubleLine("Total recovered", Money(plan.auction + plan.vendor + plan.disenchant))
+        GameTooltip:AddLine(planOptions.resaleScanAt and ("Auctionator scan · " .. date("%d %b %H:%M", planOptions.resaleScanAt))
+            or "Auctionator's last known price per item. A full scan records exact listings.", 1, 1, 1, true)
+        GameTooltip:AddLine("Assumes all units sell. Expired listing deposits are excluded.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    panel.vendorCard:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
 
     local actions = CreateFrame("Frame", nil, panel)
     actions:SetPoint("TOPLEFT", MAIN_X, -256)
@@ -1433,12 +1484,17 @@ function addon.OpenPanel()
     else
         panel:Show()
         addon.OnTrainingUpdated()
-        if addon.UsingAuctionatorPrices() or plan and (planOptions.workingOvertimeRank or 0) ~= OvertimeRankForPlan() then
+        if addon.UsingAuctionatorPrices() or plan and (planOptions.auctionResale
+            or (planOptions.workingOvertimeRank or 0) ~= OvertimeRankForPlan()) then
             Calculate()
         else
             UpdateHeader()
         end
     end
+end
+
+function addon.OnResaleScan()
+    if panel and panel:IsShown() and TradeSkillCompassCharacterDB.auctionResale and (plan or calculating) then Calculate() end
 end
 
 function addon.OnWorkingOvertimeChanged(rank, pending)

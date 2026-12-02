@@ -18,6 +18,8 @@ The planner subtracts crafting materials already in the character's bags and per
 
 Enable **Disenchant return** on a character with Enchanting to compare vendor returns with the estimated material value after a 5% auction fee. The reference outcomes come from the [WoW Forever disenchanting guide](https://www.wow-professions.com/forever/disenchanting-guide). Actual loot and sale prices can vary.
 
+Enable **Sell crafts on AH** to estimate revenue from selling leftover tradable items at Auctionator's unit prices after a 5% fee. This per-character preference works with either source for material costs. A completed Auctionator full scan records which items were listed. Until the first such scan with Compass enabled, the planner uses Auctionator's last known price for each item. A quoted item is valued at auction even if the vendor would pay more. Bound or unquoted items use vendor or enabled disenchant returns. The estimate assumes all surplus units sell and excludes deposits lost on expired auctions. Hover over **Est. AH return** for the revenue breakdown and expand a step for alternatives.
+
 Open **Specializations** to see craft opportunities at skill 250 and above. The estimate uses the materials for the first craft, any known recipe costs, and the prices in the latest auction scan. The Listed column is active supply. Eligible recipes can be applied to part of the route. Run a fresh Scan AH to populate crafted-product prices after upgrading.
 
 Enchanting routes compare buying essences directly with splitting one Greater into three Lesser or combining three Lesser into one Greater. The shopping list shows the quantities to buy and convert, using available price tiers and materials in your bags and bank.

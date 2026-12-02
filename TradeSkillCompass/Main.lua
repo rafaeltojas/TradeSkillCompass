@@ -44,6 +44,42 @@ function addon.HasAuctionatorPriceAPI()
     return type(AuctionatorPriceAPI()) == "function"
 end
 
+-- Auctionator's price API retains older quotes for items absent from a scan.
+-- Keep the completed scan's tradable listings so those old quotes cannot leak in.
+local function RegisterAuctionatorScans()
+    if not addon.HasAuctionatorPriceAPI() or not Auctionator.EventBus then return end
+    local events = {}
+    for _, module in ipairs({"FullScan", "IncrementalScan"}) do
+        local scan = Auctionator[module]
+        if scan and scan.Events and scan.Events.ScanComplete then
+            events[#events + 1] = scan.Events.ScanComplete
+        end
+    end
+    if #events == 0 then return end
+    Auctionator.EventBus:Register({ReceiveEvent = function(_, _, rows)
+        if type(rows) ~= "table" then return end
+        local prices, recognized = {}, #rows == 0
+        for _, row in ipairs(rows) do
+            local item, price
+            if row.itemKey then
+                recognized = true
+                item = row.itemKey.itemID
+                if (row.totalQuantity or 0) > 0 then price = row.minPrice end
+            elseif row.replicateInfo then
+                recognized = true
+                local info = row.replicateInfo
+                item = info[17]
+                if (info[3] or 0) > 0 and info[10] then price = info[10] / info[3] end
+            end
+            if addon.trackedItems[item] and price and price > 0 and (not prices[item] or price < prices[item]) then
+                prices[item] = price
+            end
+        end
+        addon.market.auctionatorResale = recognized and {at = time(), prices = prices} or nil
+        if addon.OnResaleScan then addon.OnResaleScan() end
+    end}, events)
+end
+
 function addon.UsingAuctionatorPrices()
     return TradeSkillCompassCharacterDB.priceSource == "auctionator" and addon.HasAuctionatorPriceAPI()
 end
@@ -276,10 +312,10 @@ local function ObserveMerchant()
 end
 
 local function ReadOutput(item, options)
-    local needDetails = options.includeDisenchant or (addon.specialtyOutputs[item] and options.hasSpecialtyRange)
+    local needDetails = options.auctionResale or options.includeDisenchant or (addon.specialtyOutputs[item] and options.hasSpecialtyRange)
     if sellPrices[item] ~= nil and not needDetails then return true end
     local name, _, quality, _, required, _, _, _, slot, _, value, class, _, binding = C_Item.GetItemInfo(item)
-    if not name or value == nil then return false end
+    if not name or value == nil or (options.auctionResale and binding == nil) then return false end
     sellPrices[item] = value
     options.outputBinding[item] = binding
     if options.includeDisenchant then
@@ -370,11 +406,26 @@ function addon.PreparePlanOptions(profession, startSkill, target, cash, green, s
         end,
     }
     addon.RefreshInventory(options)
+    local readAuctionPrice = AuctionatorPriceAPI()
+    local resaleScan = addon.market.auctionatorResale
+    if readAuctionPrice and TradeSkillCompassCharacterDB.auctionResale then
+        options.auctionResale = {}
+        options.resaleScanAt = resaleScan and resaleScan.at
+    end
     local requests, pending, seen = {}, {}, {}
     for _, recipe in ipairs(addon.recipes[profession]) do
         local item = recipe.output
         if item and recipe.learn <= target and recipe.gray > startSkill and not seen[item] then
             seen[item] = true
+            if options.auctionResale then
+                local price
+                if resaleScan then
+                    price = resaleScan.prices[item]
+                else
+                    price = readAuctionPrice(addonName, item)
+                end
+                if type(price) == "number" and price > 0 then options.auctionResale[item] = price end
+            end
             if not ReadOutput(item, options) then
                 if C_Item.RequestLoadItemDataByID
                     and (not C_Item.DoesItemExistByID or C_Item.DoesItemExistByID(item)) then
@@ -505,6 +556,7 @@ end
 events:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_LOGIN" then
         InitMarket()
+        RegisterAuctionatorScans()
         QueueTrainingCheck()
         addon.GetWorkingOvertimeRank()
         addon.RegisterScanner()

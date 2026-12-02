@@ -25,6 +25,7 @@ jobs:
           lua5.1 ../tests/profession-training.lua
           lua5.1 ../tests/trainer-fees.lua
           lua5.1 ../tests/route-components.lua
+          lua5.1 ../tests/auction-resale.lua
           lua5.1 ../tests/auction-scan.lua
           lua5.1 ../tests/grouped-buyouts.lua
       - name: Build installable ZIP

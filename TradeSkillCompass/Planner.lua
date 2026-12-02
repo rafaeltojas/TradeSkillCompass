@@ -320,6 +320,11 @@ end
 
 local AH_PROCEEDS = 0.95
 
+local function CanAuction(options, item)
+    local binding = options.outputBinding and options.outputBinding[item]
+    return binding == 0 or binding == 2 or binding == 3
+end
+
 function Context:MarketPrice(item)
     local depth = self.options.depth and self.options.depth[item]
     if depth then
@@ -332,9 +337,9 @@ function Context:MarketPrice(item)
 end
 
 function Context:OutputValue(item)
-    if not item then return 0, 0 end
+    if not item then return 0 end
     local cached = self.outputValues[item]
-    if cached then return unpack(cached) end
+    if cached then return cached.price, cached end
     local vendor = self.options.sellPrices[item] or 0
     local outcome = self.options.includeDisenchant and self.options.disenchant and self.options.disenchant[item]
     local estimated
@@ -347,8 +352,18 @@ function Context:OutputValue(item)
         end
         if estimated then estimated = estimated * AH_PROCEEDS end
     end
-    self.outputValues[item] = {math.max(vendor, estimated or 0), vendor, estimated}
-    return unpack(self.outputValues[item])
+    local value = {price = vendor, method = "vendor", vendor = vendor, disenchant = estimated}
+    if estimated and estimated > vendor then value.price, value.method = estimated, "disenchant" end
+    if self.options.auctionResale and CanAuction(self.options, item) then
+        local quote = self.options.auctionResale[item]
+        if quote then
+            value.price, value.method = quote * AH_PROCEEDS, "auction"
+        else
+            value.noAuctionPrice = true
+        end
+    end
+    self.outputValues[item] = value
+    return value.price, value
 end
 
 function Context:CraftPrice(recipe, skill, crafts)
@@ -793,7 +808,7 @@ end
 
 local function Present(context, ranges, startSkill, reached, target, cap, toolSteps)
     local output = {
-        steps = {}, shopping = {}, splits = {}, combines = {}, gross = 0, vendor = 0, disenchant = 0, unknownFees = 0, missing = 0,
+        steps = {}, shopping = {}, splits = {}, combines = {}, gross = 0, vendor = 0, disenchant = 0, auction = 0, unknownFees = 0, missing = 0,
         start = startSkill, reached = reached, target = target,
     }
     toolSteps = toolSteps or RankTools(context, startSkill, reached, cap)
@@ -816,11 +831,9 @@ local function Present(context, ranges, startSkill, reached, target, cap, toolSt
             SpendUnlock(context, row, pool, recipe, trained, skill)
             SpendMaterials(context, row, pool, recipe.mats, row.crafts, skill)
             if recipe.output then
-                local price, vendor, disenchant = context:OutputValue(recipe.output)
                 local bucket = pool[recipe.output] or {}
                 pool[recipe.output] = bucket
-                bucket[#bucket + 1] = {quantity = row.crafts * recipe.yield, row = row,
-                    price = price, vendor = vendor, disenchant = disenchant}
+                bucket[#bucket + 1] = {quantity = row.crafts * recipe.yield, row = row}
             end
             output.steps[#output.steps + 1] = row
             skill = limit
@@ -828,19 +841,22 @@ local function Present(context, ranges, startSkill, reached, target, cap, toolSt
     end
     SettleEssences(context)
     for _, row in ipairs(output.steps) do AddEntry(output, row) end
-    for _, entries in pairs(pool) do
+    for item, entries in pairs(pool) do
         for _, entry in ipairs(entries) do
             if entry.row then
                 local row, quantity = entry.row, entry.quantity
-                row.returned = row.returned + quantity * entry.price
-                row.vendorValue = quantity * entry.vendor
-                row.disenchantValue = entry.disenchant and quantity * entry.disenchant
-                row.recover = entry.price > entry.vendor and "disenchant" or "vendor"
-                output[row.recover] = output[row.recover] + quantity * entry.price
+                local price, value = context:OutputValue(item)
+                row.returned = quantity * price
+                row.sellQuantity = quantity
+                row.vendorValue = quantity * value.vendor
+                row.disenchantValue = value.disenchant and quantity * value.disenchant
+                row.recover = value.method
+                row.noAuctionPrice = quantity > 0 and value.noAuctionPrice
+                output[row.recover] = output[row.recover] + row.returned
             end
         end
     end
-    output.net = output.gross - output.vendor - output.disenchant
+    output.net = output.gross - output.vendor - output.disenchant - output.auction
     output.unpriced = output.missing > 0
     return output
 end
@@ -977,10 +993,14 @@ local function SpecialtyOffers(context, startSkill, target)
     for _, recipe in ipairs(addon.recipes[context.profession] or {}) do
         local from, to = SpecialtyRange(context, recipe, startSkill, target)
         if from then
-            local binding = options.outputBinding and options.outputBinding[recipe.output]
-            local price = (binding == 0 or binding == 2 or binding == 3) and context:MarketPrice(recipe.output)
+            local price
+            if CanAuction(options, recipe.output) then
+                if options.auctionResale then price = options.auctionResale[recipe.output]
+                else price = context:MarketPrice(recipe.output) end
+            end
             local proceeds = price and price * recipe.yield * AH_PROCEEDS
-            if proceeds and proceeds > context:OutputValue(recipe.output) * recipe.yield
+            local _, value = context:OutputValue(recipe.output)
+            if proceeds and proceeds > math.max(value.vendor, value.disenchant or 0) * recipe.yield
                 and context:Unlock(recipe, true) ~= nil then
                 local preview = NewStep(from, to)
                 local purchase = NewContext(context.profession, options)
