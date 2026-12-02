@@ -10,6 +10,7 @@ local overtimeRank, overtimePending
 
 local WIDTH, HEIGHT = 960, 666
 local MAIN_X, LIST_WIDTH = 202, 722
+local AH_RESALE_NOTE = "Estimate only. Uses the lowest asking price recorded for each item. Prices can change, and items may go unsold."
 local TEXT_COLUMN, COUNT_OFFSET, PRICE_OFFSET, TOTAL_OFFSET = 104, -266, -139, -13
 local COLORS = {
     surface = {0.088, 0.074, 0.060},
@@ -856,6 +857,7 @@ local function CopyShopping()
     end
     if planOptions.auctionResale then
         lines[#lines + 1] = "Estimated AH return (Auctionator, after 5% fee) · " .. Money(plan.auction)
+        lines[#lines + 1] = AH_RESALE_NOTE
     end
     if plan.unknownFees > 0 then
         lines[#lines + 1] = ("%d training cost(s) unavailable."):format(plan.unknownFees)
@@ -1347,11 +1349,15 @@ local function CreatePanel()
     panel.resaleLabel = Label(resale, "GameFontHighlightSmall", 125)
     panel.resaleLabel:SetPoint("LEFT", resale, "RIGHT", 2, 0)
     panel.resaleLabel:SetText("Sell crafts on AH")
-    AddHint(resale, "Sell crafts on AH", "Use Auctionator's saved prices for leftover tradable crafts, after a 5% fee. Assumes every listed unit sells. Other items use vendor or enabled disenchant returns. Requires Auctionator.")
+    AddHint(resale, "Sell crafts on AH", "A 5g listing shows what a seller is asking. Only a completed sale shows what a buyer paid. The estimate assumes all surplus tradable crafts sell at Auctionator's recorded price, minus the 5% AH fee. Other items use vendor or enabled disenchant returns. Requires Auctionator.")
+    local resaleNote = Label(sidebar, "GameFontHighlightSmall", 148, COLORS.alert)
+    resaleNote:SetPoint("TOPLEFT", resale, "BOTTOMLEFT", 2, -1)
+    resaleNote:SetWordWrap(true)
+    resaleNote:SetText(AH_RESALE_NOTE)
 
     local useStations = CreateFrame("CheckButton", nil, sidebar, "UICheckButtonTemplate")
     useStations:SetSize(26, 26)
-    useStations:SetPoint("TOPLEFT", 12, -420)
+    useStations:SetPoint("TOPLEFT", resaleNote, "BOTTOMLEFT", -2, -5)
     useStations:SetHitRectInsets(0, -125, 0, 0)
     useStations:SetScript("OnClick", function(self)
         sharedStations[profession] = self:GetChecked() and true or nil
@@ -1418,10 +1424,11 @@ local function CreatePanel()
         GameTooltip:AddDoubleLine("Auction House (after 5% fee)", Money(plan.auction))
         GameTooltip:AddDoubleLine("Vendor", Money(plan.vendor))
         GameTooltip:AddDoubleLine("Disenchant", Money(plan.disenchant))
-        GameTooltip:AddDoubleLine("Total recovered", Money(plan.auction + plan.vendor + plan.disenchant))
+        GameTooltip:AddDoubleLine("Total estimated return", Money(plan.auction + plan.vendor + plan.disenchant))
         GameTooltip:AddLine(planOptions.resaleScanAt and ("Auctionator scan · " .. date("%d %b %H:%M", planOptions.resaleScanAt))
             or "Auctionator's last known price per item. A full scan records exact listings.", 1, 1, 1, true)
-        GameTooltip:AddLine("Assumes all units sell. Expired listing deposits are excluded.", 1, 1, 1, true)
+        GameTooltip:AddLine(AH_RESALE_NOTE, 1, 1, 1, true)
+        GameTooltip:AddLine("Assumes every unit sells. Excludes deposits lost on expired auctions.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     panel.vendorCard:SetScript("OnLeave", function(self)
