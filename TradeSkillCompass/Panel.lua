@@ -4,7 +4,7 @@ local profession, professionName = 164, "Blacksmithing"
 local tab, expanded, compareCash, allowGreen = "route", nil, false, true
 local shoppingView, shoppingExpanded, specialtyExpanded = "all", nil, nil
 local excluded, sharedStations = {}, {}
-local Calculate, OpenPurchase
+local Calculate, OpenPurchase, UpdatePurchaseWarning
 local message, scanMessage, calculating, calculateAgain = nil, nil, false, false
 local overtimeRank, overtimePending
 
@@ -362,6 +362,9 @@ local function UpdateHeader()
         SetCard(panel.netCard, "Net result", plan and -plan.net, "net")
     end
     UpdateTableHeader()
+    if panel.purchaseCover and panel.purchaseCover:IsShown() and panel.purchaseBox.search:IsShown() then
+        UpdatePurchaseWarning(panel.purchaseBox)
+    end
 end
 
 local function NumberColumn(parent, width, edge)
@@ -550,6 +553,16 @@ local function AddRecipePurchase(step)
 end
 
 local Render
+
+local function FindStep(steps, previous)
+    if not previous then return end
+    for index, step in ipairs(steps) do
+        if step.from == previous.from and step.to == previous.to and step.name == previous.name
+            and (not previous.recipe or step.recipe and step.recipe.id == previous.recipe.id) then
+            return index
+        end
+    end
+end
 
 local function ToggleStep(index, row)
     local position = row.offset - panel.scroll:GetVerticalScroll()
@@ -949,9 +962,12 @@ Calculate = function(checkPrices)
         if calculating or not plan or planOptions ~= options or snapshot ~= addon.GetPriceSnapshot() then return end
         local priceCheckNote = plan.priceCheckNote
         addon.RefreshInventory(options)
+        local oldSteps = plan.steps
         plan = addon.RepriceRoute(selected, plan, options)
         plan.priceCheckNote = priceCheckNote
-        expanded, shoppingExpanded, specialtyExpanded = nil, nil, nil
+        expanded = FindStep(plan.steps, oldSteps[expanded])
+        shoppingExpanded = FindStep(plan.steps, oldSteps[shoppingExpanded])
+        specialtyExpanded = nil
         Render(false)
     end
     RunCalculation(addon.PreparePlanOptions, selected, startSkill, target, compareCash, allowGreen, snapshot,
@@ -1038,14 +1054,40 @@ local function SetPurchaseStatus(box, status)
     box:SetHeight(math.max(266, 218 + box.status:GetStringHeight()))
 end
 
-local function UpdatePurchaseWarning(box)
-    if not box.selection then return end
+UpdatePurchaseWarning = function(box, refresh)
+    local selection = box.selection
+    if not selection then return end
+    local reason
+    if addon.IsScanning() then
+        reason = "Waiting for the Auction House scan to finish."
+    elseif addon.IsCheckingPrices() then
+        reason = "Waiting for the current price check to finish."
+    elseif calculating then
+        reason = "Waiting for the route calculation to finish."
+    elseif not plan or profession ~= selection.profession then
+        reason = "The route changed. Close this window and select the recipe or range again."
+    elseif plan ~= selection.plan then
+        local index = FindStep(plan.steps, selection.step)
+        if selection.step and not index then
+            reason = "This recipe or its skill range changed. Close this window and select the step again."
+        else
+            selection.plan, selection.options, selection.step = plan, planOptions, plan.steps[index]
+            refresh = true
+        end
+    end
+    if not reason and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
+        reason = "Open the Auction House to find listings for these materials."
+    end
+    if not refresh and reason == box.blockReason then return reason end
+    box.blockReason = reason
+    box.search:SetEnabled(not reason)
     local from, to = PurchaseRange(box)
-    local step = box.selection.step
+    local step = selection.step
     box.requirement = from and to and from < to and RequirementNote(
-        step and step.requirements or addon.GetRouteRequirements(box.selection.plan, from, to))
-    SetPurchaseStatus(box, box.requirement and "Check these requirements before buying materials."
-        or "Check your bags and bank, then find Auction House listings for the remaining items.")
+        step and step.requirements or addon.GetRouteRequirements(selection.plan, from, to))
+    SetPurchaseStatus(box, reason or (box.requirement and "Check these requirements before buying materials."
+        or "Find listings checks your bags and bank for materials you still need."))
+    return reason
 end
 
 local function CreatePurchaseBox()
@@ -1079,6 +1121,7 @@ local function CreatePurchaseBox()
     box.to:SetScript("OnTabPressed", function() box.from:SetFocus(); box.from:HighlightText() end)
 
     local function SearchSelection()
+        if UpdatePurchaseWarning(box, true) then return end
         local selection = box.selection
         local from, to = PurchaseRange(box)
         addon.RefreshInventory(selection.options)
@@ -1095,8 +1138,8 @@ local function CreatePurchaseBox()
     end
     box.from:SetScript("OnEnterPressed", SearchSelection)
     box.to:SetScript("OnEnterPressed", SearchSelection)
-    box.from:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box) end)
-    box.to:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box) end)
+    box.from:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box, true) end)
+    box.to:SetScript("OnTextChanged", function() UpdatePurchaseWarning(box, true) end)
     box.close = box.CloseButton
     box.close:SetScript("OnClick", function()
         if addon.ClosePurchaseQueue() then cover:Hide() end
@@ -1108,12 +1151,19 @@ local function CreatePurchaseBox()
     box.skip = Button(box, "Skip item", 99, 32, addon.SkipPurchase)
     box.skip:SetPoint("BOTTOMLEFT", 18, 16)
     panel.purchaseCover, panel.purchaseBox = cover, box
+    cover:RegisterEvent("AUCTION_HOUSE_SHOW")
+    cover:RegisterEvent("AUCTION_HOUSE_CLOSED")
+    cover:SetScript("OnEvent", function()
+        C_Timer.After(0, function()
+            if cover:IsShown() and box.search:IsShown() then UpdatePurchaseWarning(box) end
+        end)
+    end)
     cover:SetScript("OnHide", function() box.from:ClearFocus(); box.to:ClearFocus() end)
     cover:Hide()
 end
 
 OpenPurchase = function(step)
-    if not plan or not planOptions or calculating or addon.IsScanning() then return end
+    if not plan or not planOptions then return end
     local box = panel.purchaseBox
     box.selection = {step = step, plan = plan, options = planOptions, profession = profession, label = professionName}
     box.from:SetText(tostring(plan.start))
@@ -1131,7 +1181,8 @@ OpenPurchase = function(step)
     box.skip:Hide()
     box.search:Show()
     box.close:Enable()
-    UpdatePurchaseWarning(box)
+    UpdatePurchaseWarning(box, true)
+    box:Show()
     panel.purchaseCover:Show()
 end
 
