@@ -15,11 +15,31 @@ for profession, recipes in pairs(addon.recipes) do
         end
     end
 end
-assert(counted == 404 and addon.trainerPrices[3977] == 200 and addon.trainerPrices[2334] == 250)
+assert(counted == 405 and addon.trainerPrices[3977] == 200 and addon.trainerPrices[2334] == 250)
 for _, id in ipairs({13028, 10841, 18629, 18630}) do assert(addon.trainerPrices[id] == 0) end
 for id in pairs(addon.trainerPrices) do assert(addon.recipeByID[id], id) end
 
 local known = {}
+-- The two silk recipes are learned separately. The manual is a one-time
+-- purchase for the heavy bandage even when both steps appear in the same route.
+local silk, heavySilk = addon.recipeByID[7928], addon.recipeByID[7929]
+assert(silk.source == "trainer" and silk.learn == 150 and not silk.book)
+assert(heavySilk.book == 16112 and heavySilk.learn == 180)
+local aidOptions = {known=function() return false end, hasItem=function() return false end,
+    hasSpec=function() return false end, skill=150, cap=150, level=35, faction="Horde",
+    merchants={}, prices={[4306]={price=200}}, sellPrices={}, allowGreen=true}
+local aid = addon.PlanRoute(129, 150, 225, aidOptions, {reached=225, ranges={
+    {from=150,to=181,recipe=silk}, {from=181,to=225,recipe=heavySilk},
+}})
+local silkStep, heavyStep = aid.steps[2], aid.steps[3]
+assert(aid.steps[1].trainingRank == 225 and aid.steps[1].buys["Vendor:16084"])
+assert(silkStep.recipe == silk and silkStep.training == 5000 and silkStep.lessons[1].spell == 7928)
+assert(heavyStep.recipe == heavySilk and heavyStep.buys["Vendor:16112"].quantity == 1)
+assert(aid.shopping["Vendor:16112"].quantity == 1)
+local silkShopping = assert(addon.PlanPurchases(129, aid, 150, 181, aidOptions, silkStep))
+for _, item in pairs(silkShopping) do assert(item.id ~= 16112) end
+assert(silkShopping["AH:4306"] and silkShopping["AH:4306"].quantity > 0)
+
 local options = {known=function(r) return known[r.id] end, hasItem=function() return true end,
     hasSpec=function() return false end, level=60, skill=70, cap=300, mining=0,
     allowGreen=true, cashMode=true, merchants={}, prices={}, sellPrices={}, faction="Horde"}

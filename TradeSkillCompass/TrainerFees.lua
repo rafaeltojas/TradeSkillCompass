@@ -260,6 +260,7 @@ addon.trainerPrices = {
     [3276] = 100, -- Heavy Linen Bandage
     [3277] = 250, -- Wool Bandage
     [3278] = 1000, -- Heavy Wool Bandage
+    [7928] = 5000, -- Silk Bandage
     [7934] = 250, -- Anti-Venom
     [10841] = 0, -- Heavy Mageweave Bandage
     [18629] = 0, -- Runecloth Bandage

@@ -40,6 +40,8 @@ Limited-stock vendor offers are excluded from material costs. The route can use 
 
 ## Data and credits
 
+- The [Silk Bandage trainer records](https://zephras.com/forever/enUS/spell/7928/) provide the reference fee. [Manual: Heavy Silk Bandage](https://www.wowhead.com/forever/item=16112/manual-heavy-silk-bandage) teaches the separate heavy recipe.
+
 - Trainer service lists, locations and faction observations are adapted from [Efficient Games' WoW Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/f68c07871e68811867c38b6ba195b0f87cf7577d/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Each lesson uses its own spell ID. Rank locations are supplemented by the [Forever profession trainer guides](https://timesaver.gg/tools/wow-forever/professions/blacksmithing) and the original rank destinations. The directory filters by faction and compares straight-line positions on the same world map. Where positions cannot be compared, it shows a known location. Opening a trainer can add confirmed lessons for other characters on your realm and faction.
 
 - Training levels for cloth bolts, Woolen Bag and Runecloth Belt were checked against the [WoW Forever Tailoring tables](https://wowforever.wclbox.com/en/zhuanye/tailoring).

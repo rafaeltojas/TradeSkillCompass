@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.9
+
+Silk Bandage now directs you to a First Aid trainer at skill 150 and includes the training fee. The route and shopping list only ask for Manual: Heavy Silk Bandage when you need to learn Heavy Silk Bandage at skill 180 or later.
+
 ## 1.8.8
 
 Recipe directions now show (Horde) or (Alliance) before each faction-specific vendor’s name. Where both factions have a seller, their names are separated so you can find yours at a glance.

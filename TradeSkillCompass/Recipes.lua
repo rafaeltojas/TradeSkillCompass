@@ -17,7 +17,7 @@ addon.recipeData = {
         {1244433,"Healing Potion",110,135,155,175,929,1,0,"trainer","Learn from a profession trainer.",{[2453]=1,[2692]=1,[3372]=1},0},
         {1259343,"Clever Poultice",140,160,190,220,255717,3,255724,"book","Learn the recipe item. Check the Auction House.",{[1468]=1,[2686]=1,[3713]=1},0},
         {1262996,"Toxin Study",140,140,140,140,279940,1,273105,"book","Learn the recipe item. Check the Auction House.",{[4470]=2,[6452]=1,[8544]=2},0},
-        {7928,"Silk Bandage",150,150,180,210,6450,1,16112,"vendor","Check profession vendors and the Auction House for the recipe item.",{[4306]=1},0},
+        {7928,"Silk Bandage",150,150,180,210,6450,1,0,"trainer","Learn from a profession trainer.",{[4306]=1},0},
         {1244434,"Greater Healing Potion",155,175,195,215,1710,1,255723,"book","Learn the recipe item. Check the Auction House.",{[2692]=3,[3357]=1,[3372]=1},0},
         {7929,"Heavy Silk Bandage",180,180,210,240,6451,1,16112,"vendor","Check profession vendors and the Auction House for the recipe item.",{[4306]=2},0},
         {1259348,"Leather Tourniquet",200,220,250,280,255721,1,255726,"book","Learn the recipe item. Check the Auction House.",{[4291]=2,[4304]=2},0},
