@@ -25,6 +25,7 @@ jobs:
           lua5.1 ../tests/profession-training.lua
           lua5.1 ../tests/trainer-fees.lua
           lua5.1 ../tests/route-components.lua
+          lua5.1 ../tests/profession-components.lua
           lua5.1 ../tests/tailoring-skill.lua
           lua5.1 ../tests/auction-resale.lua
           lua5.1 ../tests/recipe-shopping.lua

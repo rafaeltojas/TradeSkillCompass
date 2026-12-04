@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.4
+
+The route now finds ingredients you can make from the recipes in your profession. Making oils, converting leather, or crafting engineering parts can give you skill and reduce how many finished items you need. The shopping list reflects those gains, and nested crafts appear in the order you need them. Making a required enchanting rod or engineering tool also counts when it guarantees a skill point.
+
 ## 1.8.3
 
 When you make cloth bolts while leveling Tailoring, the route now counts the skill you expect to gain before it tells you how many bags or garments to make. This works from 1 to 300 and also applies to crafted materials in other professions. The shopping list asks for fewer materials when those crafts help you level.

@@ -494,7 +494,7 @@ local function AddPurchaseLine(purchase, indent)
 end
 
 local function StepRange(step)
-    if step.preparation then return tostring(step.from) end
+    if step.from == step.to then return tostring(step.from) end
     return ("%d–%d"):format(step.from, step.to)
 end
 
@@ -522,7 +522,8 @@ local function ComponentNote(step, expandedStep)
     for item, quantity in pairs(step.fromEarlier or {}) do
         uses[#uses + 1] = ("%d × %s"):format(quantity, Name(item))
     end
-    for id, casts in pairs(step.components or {}) do
+    for _, id in ipairs(step.componentOrder or {}) do
+        local casts = step.components[id]
         local recipe = addon.recipeByID[id]
         local text = ("%d × %s"):format(casts * recipe.yield, recipe.name)
         if recipe.yield > 1 then text = ("%s (%d crafts)"):format(text, casts) end
@@ -532,7 +533,6 @@ local function ComponentNote(step, expandedStep)
         lines[#lines + 1] = "Expand to see which components to keep or make."
     else
         table.sort(uses)
-        table.sort(makes)
         if #uses > 0 then lines[#lines + 1] = "Use from earlier steps · " .. table.concat(uses, ", ") end
         if #makes > 0 then lines[#lines + 1] = "Make first · " .. table.concat(makes, ", ") end
     end

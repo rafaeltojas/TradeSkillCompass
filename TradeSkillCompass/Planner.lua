@@ -106,9 +106,11 @@ function Context:DirectPrice(item, quantity, isBook)
 end
 
 function Context:CanMake(recipe, skill)
-    local usableSkill = recipe.profession == 186 and self.options.mining or skill
+    local usableSkill = recipe.profession == 186 and (self.options.mining or 0) or skill
     return (recipe.profession == self.profession or recipe.profession == 186)
-        and recipe.learn <= usableSkill and not recipe.spec
+        and recipe.learn <= usableSkill
+        and (not recipe.spec or self.options.hasSpec(recipe.spec) or self.options.known(recipe))
+        and not (self.options.excluded and self.options.excluded[recipe.id])
         and self:FirstCraftSkill(recipe) <= usableSkill
         and (self.options.known(recipe) or not recipe.book and (recipe.source == "starter" or recipe.source == "trainer"))
 end
@@ -590,7 +592,6 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
     end
     local produced = casts * recipe.yield
     if produced < quantity then BuyDirect(context, row, item, quantity - produced) end
-    row.components[recipe.id] = (row.components[recipe.id] or 0) + casts
     context:PayTrainer(row, recipe)
     context.resolving[item] = true
     local missing = row.missing
@@ -598,6 +599,11 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
         Spend(context, row, pool, reagent, count * casts, skill)
     end
     context.resolving[item] = nil
+    if not row.components[recipe.id] then
+        row.componentOrder = row.componentOrder or {}
+        row.componentOrder[#row.componentOrder + 1] = recipe.id
+    end
+    row.components[recipe.id] = (row.components[recipe.id] or 0) + casts
     if row.missing == missing then CreditComponent(context, row, recipe, casts) end
     local extra = produced - quantity
     if extra > 0 then
@@ -819,7 +825,7 @@ local function RankTools(context, startSkill, target, cap)
         local at = math.max(startSkill, recipe.learn)
         tools[at] = tools[at] or {}
         table.insert(tools[at], {recipe = recipe, name = recipe.name,
-            detail = "Profession tool · make once. Any skill-up is extra."})
+            detail = "Profession tool · make once."})
     end
     if context.profession == 333 then
         local rodIDs = {7421, 7795, 13628, 13702}
@@ -845,7 +851,7 @@ local function RankTools(context, startSkill, target, cap)
     return tools
 end
 
-local function AddPrep(context, output, pool, trained, skill, prep)
+local function AddPrep(context, output, pool, trained, skill, prep, fallback, limit)
     local row = NewStep(skill, skill)
     row.name, row.detail, row.preparation = prep.name, prep.detail, true
     row.trainingRank = prep.cap
@@ -855,6 +861,11 @@ local function AddPrep(context, output, pool, trained, skill, prep)
         for item, count in pairs(prep.recipe.mats) do
             -- The first rod is needed to make Motes.
             Spend(context, row, pool, item, count, skill, false, prep.recipe.id == 7421 and item == 247786)
+        end
+        if skill < limit and not row.missing and context:Chance(prep.recipe, skill) == 1
+            and context:Materials(prep.recipe.mats, skill, 1) then
+            row.to, row.coveredRecipe = skill + 1, fallback
+            row.detail = "Profession tool · make once. Its skill point counts toward this range."
         end
     elseif prep.book then
         if not context.options.hasItem(prep.book) then
@@ -866,6 +877,7 @@ local function AddPrep(context, output, pool, trained, skill, prep)
         row.gross, row.training = prep.fee, prep.fee
     end
     output.steps[#output.steps + 1] = row
+    return row.to
 end
 
 function addon.RoutePriceTargets(profession, startSkill, target, options)
@@ -925,6 +937,23 @@ function addon.RoutePriceTargets(profession, startSkill, target, options)
     return targets
 end
 
+local function AddCraftStep(context, output, pool, trained, recipe, skill, limit)
+    limit = NextMaterialUnlock(context, recipe.mats, skill, limit, {})
+    local chosen, last, crafts = SizeStep(context, pool, trained, recipe, skill, limit)
+    local row = NewStep(skill, last)
+    row.recipe, row.name, row.crafts = chosen, chosen.name, crafts
+    row.chance = context:Chance(chosen, last - 1)
+    SpendUnlock(context, row, pool, chosen, trained, skill)
+    SpendMaterials(context, row, pool, chosen.mats, crafts, skill)
+    if chosen.output then
+        local bucket = pool[chosen.output] or {}
+        pool[chosen.output] = bucket
+        bucket[#bucket + 1] = {quantity = crafts * chosen.yield, row = row}
+    end
+    output.steps[#output.steps + 1] = row
+    return last
+end
+
 local function Present(context, ranges, startSkill, reached, target, cap, toolSteps)
     local output = {
         steps = {}, shopping = {}, splits = {}, combines = {}, gross = 0, vendor = 0, disenchant = 0, auction = 0, unknownFees = 0, missing = 0,
@@ -935,31 +964,17 @@ local function Present(context, ranges, startSkill, reached, target, cap, toolSt
     for _, range in ipairs(ranges) do
         local skill = range.from
         while skill < range.to do
+            local beforePrep = skill
             for _, prep in ipairs(toolSteps[skill] or {}) do
-                AddPrep(context, output, pool, trained, skill, prep)
+                skill = AddPrep(context, output, pool, trained, skill, prep, range.recipe, range.to)
             end
-            local limit = range.to
-            for at in pairs(toolSteps) do
-                if at > skill and at < limit then limit = at end
+            if skill == beforePrep then
+                local limit = range.to
+                for at in pairs(toolSteps) do
+                    if at > skill and at < limit then limit = at end
+                end
+                skill = AddCraftStep(context, output, pool, trained, range.recipe, skill, limit)
             end
-            -- A garment can be learned before its bolt. Start using the new
-            -- source as soon as it unlocks, even within the same recipe run.
-            limit = NextMaterialUnlock(context, range.recipe.mats, skill, limit, {})
-            local recipe, last, crafts = SizeStep(context, pool, trained, range.recipe, skill, limit)
-            limit = last
-            local row = NewStep(skill, limit)
-            row.recipe, row.name = recipe, recipe.name
-            row.crafts = crafts
-            row.chance = context:Chance(recipe, limit - 1)
-            SpendUnlock(context, row, pool, recipe, trained, skill)
-            SpendMaterials(context, row, pool, recipe.mats, row.crafts, skill)
-            if recipe.output then
-                local bucket = pool[recipe.output] or {}
-                pool[recipe.output] = bucket
-                bucket[#bucket + 1] = {quantity = row.crafts * recipe.yield, row = row}
-            end
-            output.steps[#output.steps + 1] = row
-            skill = limit
         end
     end
     SettleEssences(context)
@@ -1229,8 +1244,9 @@ end
 local function ReplaceInterval(profession, plan, recipe, from, to, options)
     local ranges = {}
     for _, row in ipairs(plan.steps) do
-        if row.recipe then
-            ranges[#ranges + 1] = {from = row.from, to = row.to, recipe = row.recipe}
+        local source = row.recipe or row.coveredRecipe
+        if source then
+            ranges[#ranges + 1] = {from = row.from, to = row.to, recipe = source}
         end
     end
     if recipe then ranges = SwapRange(ranges, recipe, from, to) end
@@ -1267,8 +1283,9 @@ function addon.PlanPurchases(profession, plan, from, to, options, selectedStep, 
     local ranges = {}
     for _, step in ipairs(plan.steps) do
         local first, last = math.max(from, step.from), math.min(to, step.to)
-        if step.recipe and first < last and (not selectedStep or step == selectedStep) then
-            ranges[#ranges + 1] = {from = first, to = last, recipe = step.recipe}
+        local source = step.recipe or step.coveredRecipe
+        if source and first < last and (not selectedStep or step == selectedStep) then
+            ranges[#ranges + 1] = {from = first, to = last, recipe = source}
         end
     end
     if #ranges == 0 then return nil, "No recipe in this selection." end

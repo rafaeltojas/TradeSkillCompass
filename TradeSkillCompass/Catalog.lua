@@ -171,20 +171,6 @@ end
 addon.enchantTools = { [7421] = 6218, [7795] = 6339, [13628] = 11130, [13702] = 11145, [20051] = 16207 }
 addon.engineeringTools = { [7430] = 6219, [12590] = 10498 }
 
--- Only repeatable components are eligible for automatic production. Gear,
--- cooldowns and specialization tools stay out of the component cost model.
-local components = {}
-for _, id in ipairs({
-    2840, 2841, 2842, 3575, 3576, 3577, 3860, 3861, 6037, 12359,
-    3470, 3478, 3486, 7966, 12644, 2996, 2997, 4305, 4339, 14048,
-    2304, 2313, 4265, 4231, 4233, 4236, 8172, 15407,
-    4357, 4359, 4361, 4363, 4364, 4371, 4375, 4377, 4382, 4387, 4389,
-    10505, 10558, 10559, 10560, 10561, 10562, 15992, 15994, 15995, 16000,
-    247786,
-}) do
-    components[id] = true
-end
-
 local throttled = {
     [18560] = true, [17180] = true, [17181] = true, [22866] = true,
     -- Some catalog entries use the product name, so the Transmute prefix is absent.
@@ -236,13 +222,25 @@ for profession, rows in pairs(addon.recipeData) do
         for item in pairs(mats) do addon.auctionItems[item] = true end
         for item in pairs(recipe.unlockMats or {}) do addon.auctionItems[item] = true end
         if recipe.output then addon.trackedItems[recipe.output] = true end
-        if components[output] and not recipe.cooldown and not recipe.tool then
-            local list = addon.components[output] or {}
-            list[#list + 1] = recipe
-            addon.components[output] = list
-        end
         recipes[#recipes + 1] = recipe
         addon.recipeByID[id] = recipe
+    end
+end
+-- A component can be an oil, a finished piece of gear or any other item
+-- actually consumed by a second recipe. Only Mining can supply another profession.
+for profession, recipes in pairs(addon.recipes) do
+    local consumed = {}
+    for _, recipe in ipairs(recipes) do
+        for item in pairs(recipe.mats) do consumed[item] = true end
+    end
+    for _, recipe in ipairs(recipes) do
+        local item = recipe.output
+        if item and (consumed[item] or profession == 186 and addon.auctionItems[item])
+            and not recipe.cooldown and not recipe.tool and not recipe.mats[item] then
+            local list = addon.components[item] or {}
+            list[#list + 1] = recipe
+            addon.components[item] = list
+        end
     end
 end
 -- One Greater and three Lesser of the same family are interchangeable.
