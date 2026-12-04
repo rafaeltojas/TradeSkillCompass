@@ -70,6 +70,30 @@ for _,case in ipairs({{2964,3757,55,90},{3839,1257401,100,135},
     local gray = route(garment.id,bolt.gray,case[4]).steps[1]
     assert(gray.crafts <= row.crafts and not gray.componentSkill)
 end
+-- Mageweave bolts are gray before Black Mageweave Leggings can be learned.
+-- Compare the two actual shopping baskets, including the marginal cloth tiers.
+local function checkLeggings(bolts, cloth, expectedBolts, expectedCloth)
+    options.depth = {[4339]={tiers=bolts}, [4338]={tiers=cloth}}
+    local p = route(12049,170,180)
+    assert(p.steps[1].crafts == 10 and not p.steps[1].componentSkill)
+    local purchases = shop(p)
+    for _,list in ipairs({p.shopping,purchases}) do
+        assert(qty(list,"AH:4339") == expectedBolts, "ready-made mageweave bolts: " .. qty(list,"AH:4339"))
+        assert(qty(list,"AH:4338") == expectedCloth, "raw mageweave: " .. qty(list,"AH:4338"))
+    end
+    return p
+end
+local function tier(price, quantity) return {price=price, quantity=quantity} end
+checkLeggings({tier(1750,20)}, {tier(475,100)}, 20, 0)
+checkLeggings({tier(2410,81)}, {tier(450,756)}, 0, 100)
+local split = checkLeggings({tier(1750,7),tier(2500,20)}, {tier(475,100)}, 7, 65)
+assert(split.shopping["AH:4339"].total + split.shopping["AH:4338"].total == 43125)
+checkLeggings({tier(1750,20)}, {tier(100,5),tier(475,95)}, 19, 5)
+checkLeggings({tier(2500,20)}, {tier(100,9)}, 19, 5)
+bank[4338] = 10
+checkLeggings({tier(1750,20)}, {tier(475,100)}, 18, 0)
+bank[4338],options.depth = nil,nil
+
 local short = route(3755,1,2)
 assert(#short.steps == 1 and short.steps[1].recipe.id == 2963 and short.steps[1].crafts == 1)
 assert(qty(short.shopping,"AH:2589") == 2 and not short.shopping["Vendor:2320"])

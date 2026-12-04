@@ -1476,7 +1476,7 @@ addon.recipeData = {
         {3862,"Icy Cloak",165,185,200,215,4327,1,4355,"vendor","Check profession vendors and the Auction House for the recipe item.",{[3829]=1,[4291]=2,[4337]=2,[4339]=3},0},
         {1257441,"Radiant Handwraps",165,185,200,215,254031,1,254032,"book","Learn the recipe item. Check the Auction House.",{[4339]=12,[8343]=4,[11178]=4,[249409]=1,[249430]=2},0},
         {3864,"Star Belt",165,185,200,215,4329,1,4356,"book","Learn the recipe item. Check the Auction House.",{[3864]=1,[4234]=4,[4291]=1,[4339]=4,[7071]=1},0},
-        {12049,"Black Mageweave Leggings",205,185,200,215,9999,1,0,"trainer","Learn from a profession trainer.",{[4291]=3,[4339]=2},0},
+        {12049,"Black Mageweave Leggings",170,185,200,215,9999,1,0,"trainer","Learn from a profession trainer.",{[4291]=3,[4339]=2},0},
         {12048,"Black Mageweave Vest",205,185,200,215,9998,1,0,"trainer","Learn from a profession trainer.",{[4291]=3,[4339]=2},0},
         {8802,"Crimson Silk Robe",170,185,200,215,7063,1,7088,"vendor","Check profession vendors and the Auction House for the recipe item.",{[2604]=4,[3827]=2,[4291]=1,[4305]=8,[7068]=4},0},
         {1257442,"Earthen Silk Shoulders",170,185,200,215,254033,1,254034,"book","Learn the recipe item. Check the Auction House.",{[4291]=3,[4305]=6,[7067]=2},0},

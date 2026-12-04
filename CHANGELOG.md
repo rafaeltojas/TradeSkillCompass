@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.6
+
+When a step needs bolts, the planner can now buy some ready-made and craft the rest. The route and shopping list compare the quantities available at each price with the cloth still in your bags or bank. Only bolts you actually make can earn skill points. Black Mageweave Leggings are now available from Tailoring 170 in the published catalog.
+
 ## 1.8.5
 
 The route now suggests a nearby trainer for each lesson you need and for your next profession rank. Open a step to see the NPC, map and coordinates. Suggestions follow your location and faction, and the addon remembers additional lessons you see at trainers. Cooking and First Aid still point to the book or quest when required.

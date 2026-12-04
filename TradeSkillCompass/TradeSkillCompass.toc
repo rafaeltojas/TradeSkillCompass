@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: TradeSkill Compass
 ## Notes: Scans the Auction House and plans profession leveling from 1 to 300.
-## Version: 1.8.5
+## Version: 1.8.6
 ## Category: Professions
 ## IconTexture: Interface\AddOns\TradeSkillCompass\CompassIcon
 ## OptionalDeps: Auctionator

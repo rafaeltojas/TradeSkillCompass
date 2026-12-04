@@ -159,15 +159,21 @@ local function CheapestBatches(quantity, yield, limit, costAt)
     return first, cost
 end
 
-function Context:SmeltSplit(item, quantity, recipe, reagent, count, extra, spent)
+function Context:BuyOrCraft(item, quantity, recipe, reagent, count, available, spent)
     local function Cost(casts)
-        local bars = self:Buy(item, math.max(0, quantity - casts * recipe.yield), false,
+        local finished = self:Buy(item, math.max(0, quantity - casts * recipe.yield), false,
             spent and spent[item])
-        local ore = self:Buy(reagent, math.max(0, casts * count - extra), false,
+        local raw = self:Buy(reagent, math.max(0, casts * count - available), false,
             spent and spent[reagent])
-        return bars.cost + ore.cost + MISSING_COST * (bars.missing + ore.missing * recipe.yield / count)
+        return finished.cost + raw.cost + MISSING_COST * finished.missing
     end
-    local casts, total = CheapestBatches(quantity, recipe.yield, Ceil(quantity / recipe.yield), Cost)
+    local limit = Ceil(quantity / recipe.yield)
+    local need = math.max(0, limit * count - available)
+    if need > 0 then
+        local raw = self:Buy(reagent, need, false, spent and spent[reagent])
+        limit = limit - Ceil(raw.missing / count)
+    end
+    local casts, total = CheapestBatches(quantity, recipe.yield, limit, Cost)
     if casts > 0 then
         total = total + self:ComponentFee(recipe)
         local direct = Cost(0)
@@ -235,7 +241,7 @@ function Context:EssenceCraftCost(lesser, perL, perG, crafts)
     if cost < MISSING_COST * (l + g) then return cost / count end
 end
 
-function Context:Supply(item, skill, needed)
+function Context:Supply(item, skill, needed, pool)
     local atSkill = self.supplyCache[skill]
     if not atSkill then
         atSkill = {}
@@ -260,12 +266,20 @@ function Context:Supply(item, skill, needed)
         if self:CanMake(recipe, skill) then
             local cost, materialGain
             local reagent, count = next(recipe.mats)
-            if recipe.profession == 186 and reagent and not next(recipe.mats, reagent) then
-                local oreBags, oreBank = self:Owned(reagent)
-                local casts, combined = self:SmeltSplit(item, toSource, recipe, reagent, count, oreBags + oreBank)
+            if reagent and not next(recipe.mats, reagent)
+                and not addon.greaterEssence[reagent] and not addon.lesserEssence[reagent]
+                and (recipe.profession == 186 or not addon.components[reagent]) then
+                local rawBags, rawBank = self:Owned(reagent, needed ~= nil)
+                local available = rawBags + rawBank
+                for _, output in ipairs(pool and pool[reagent] or {}) do available = available + output.quantity end
+                local casts, combined = self:BuyOrCraft(item, toSource, recipe, reagent, count, available,
+                    needed and self.spent)
                 if casts > 0 and combined < quantity * MISSING_COST then
                     local unit = combined / quantity
-                    if not quote or unit < quote.cost then quote = {cost = unit, recipe = recipe} end
+                    if not quote or unit < quote.cost then
+                        local chance = recipe.profession == self.profession and Chance(recipe, skill, true, self.skillUpMultiplier) or 0
+                        quote = {cost = unit, recipe = recipe, casts = casts, gain = chance * casts / quantity}
+                    end
                 end
             else
                 cost, materialGain = self:Materials(recipe.mats, skill)
@@ -572,20 +586,9 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
         BuyDirect(context, row, item, quantity, isBook)
         return
     end
-    local quote = context:Supply(item, skill, quantity)
+    local quote = context:Supply(item, skill, quantity, pool)
     local recipe = quote and quote.recipe
-    local casts = recipe and Ceil(quantity / recipe.yield) or 0
-    for _, smelt in ipairs(addon.components[item] or {}) do
-        local reagent, count = next(smelt.mats)
-        if smelt.profession == 186 and reagent and not next(smelt.mats, reagent) and context:CanMake(smelt, skill) then
-            recipe = smelt
-            local oreBags, oreBank = context:Owned(reagent, true)
-            local extra = oreBags + oreBank
-            for _, output in ipairs(pool[reagent] or {}) do extra = extra + output.quantity end
-            casts = context:SmeltSplit(item, quantity, recipe, reagent, count, extra, context.spent)
-            break
-        end
-    end
+    local casts = recipe and (quote.casts or Ceil(quantity / recipe.yield)) or 0
     if casts == 0 then
         BuyDirect(context, row, item, quantity)
         return
