@@ -2,7 +2,9 @@
 
 TradeSkill Compass plans profession leveling in World of Warcraft: Forever 1.60.1. It covers Alchemy, Blacksmithing, Cooking, Enchanting, Engineering, First Aid, Leatherworking and Tailoring.
 
-Open the addon from the minimap, next to the Auction House, or with `/tscompass`. Pick a profession, start skill and target. Visit an auctioneer and press **Scan AH** to find listed items. With the Auction House open, press **Calculate route** to check quantities at each price for the selected range. **Stop price check** uses the tiers received so far. Completed scans are shared by characters on the same realm and faction. Use **Net cost** to account for vendor resale or **Upfront** to plan your initial spend.
+Open the addon from the minimap, next to the Auction House, or with `/tscompass`. Pick a profession, start skill and target. Visit an auctioneer and press **Scan All** to find listed items. With the Auction House open, press **Calculate route** to check quantities at each price for the selected range. **Stop price check** uses the tiers received so far. Completed scans are shared by characters on the same realm and faction. Use **Net cost** to account for vendor resale or **Upfront** to plan your initial spend.
+
+With Compass as the source, **Scan Tailoring** (or the selected profession) looks up that profession’s materials, recipe books and specialty items in batches. It updates shared materials across professions and keeps unrelated prices. **Scan All** refreshes the whole catalog.
 
 The route shows how many crafted items to keep and any extra component crafts needed in later steps. **Shop this recipe** checks current inventory for that recipe. **Shop skill range** also includes tools and rank preparations scheduled within that interval.
 
@@ -22,7 +24,7 @@ Enable **Disenchant return** on a character with Enchanting to compare vendor re
 
 Enable **Sell crafts on AH** to estimate revenue from selling leftover tradable items at Auctionator's unit prices after a 5% fee. This per-character preference works with either source for material costs. A completed Auctionator full scan records which items were listed. Until the first such scan with Compass enabled, the planner uses Auctionator's last known price for each item. A quoted item is valued at auction even if the vendor would pay more. Bound or unquoted items use vendor or enabled disenchant returns. The estimate assumes all surplus units sell and excludes deposits lost on expired auctions. Hover over **Est. AH return** for the revenue breakdown and expand a step for alternatives.
 
-Open **Specializations** to see craft opportunities at skill 250 and above. The estimate uses the materials for the first craft, any known recipe costs, and the prices in the latest auction scan. The Listed column is active supply. Eligible recipes can be applied to part of the route. Run a fresh Scan AH to populate crafted-product prices after upgrading.
+Open **Specializations** to see craft opportunities at skill 250 and above. The estimate uses the materials for the first craft, any known recipe costs, and the prices in the latest auction scan. The Listed column is active supply. Eligible recipes can be applied to part of the route. Use the profession scan or Scan All to refresh specialty item prices.
 
 Enchanting routes compare buying essences directly with splitting one Greater into three Lesser or combining three Lesser into one Greater. The shopping list shows the quantities to buy and convert, using available price tiers and materials in your bags and bank.
 

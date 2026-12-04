@@ -193,7 +193,7 @@ end
 
 local function PriceScanHint()
     return addon.UsingAuctionatorPrices() and "Run a Full Scan in Auctionator, then click Refresh Prices."
-        or "Open the Auction House and click Scan AH."
+        or "Open the Auction House and scan this profession or all professions."
 end
 
 local function PlanStatus()
@@ -304,6 +304,10 @@ local function UpdateHeader()
     if usingAuctionator then
         panel.scanInfo:SetText(snapshot and ("Auctionator · %d saved prices"):format(snapshot.count)
             or "Auctionator · no saved prices")
+    elseif snapshot and snapshot.professionScans then
+        local at = snapshot.professionScans[profession] or snapshot.fullAt
+        panel.scanInfo:SetText(at and (professionName .. " · " .. date("%d %b %H:%M", at))
+            or (professionName .. " · no scan yet"))
     elseif snapshot then
         panel.scanInfo:SetText(("Saved prices · %s · %d items"):format(date("%d %b %H:%M", snapshot.at), snapshot.count))
     else
@@ -314,7 +318,10 @@ local function UpdateHeader()
     panel.priceSource:SetText(usingAuctionator and "Source: Auctionator" or "Source: Compass")
     panel.priceSource:SetEnabled(addon.HasAuctionatorPriceAPI() and not scanning and not calculating and not shopping)
     SetSelected(panel.priceSource, usingAuctionator)
-    panel.scanButton:SetText(scanning and "Cancel Scan" or usingAuctionator and "Refresh Prices" or "Scan AH")
+    panel.scanProfession:SetShown(not usingAuctionator)
+    panel.scanProfession:SetText("Scan " .. professionName)
+    panel.scanProfession:SetEnabled(not scanning and not calculating and not shopping)
+    panel.scanButton:SetText(scanning and "Cancel Scan" or usingAuctionator and "Refresh Prices" or "Scan All")
     panel.scanButton:SetEnabled(scanning or (not calculating and not shopping))
     panel.scanStatus:SetText(scanMessage or "")
     local status, statusColor = PlanStatus()
@@ -1039,7 +1046,7 @@ local function SelectProfession(id, label)
     panel.copyBox:Hide()
     plan, expanded, shoppingExpanded, message = nil, nil, nil, nil
     Render(true)
-    if addon.GetPriceSnapshot() or addon.UsingAuctionatorPrices() then Calculate() end
+    if not addon.IsScanning() and (addon.GetPriceSnapshot() or addon.UsingAuctionatorPrices()) then Calculate() end
 end
 
 local function CreateCopyBox()
@@ -1297,19 +1304,22 @@ local function CreatePanel()
         handle:SetScript("OnDragStart", function() panel:StartMoving() end)
         handle:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
     end
-    panel.scanInfo = Label(header, "GameFontHighlightSmall", 302, COLORS.muted)
+    panel.scanInfo = Label(header, "GameFontHighlightSmall", 214, COLORS.muted)
     panel.scanInfo:SetPoint("LEFT", 2, 0)
-    panel.scanStatus = Label(header, "GameFontHighlightSmall", 222, COLORS.muted)
-    panel.scanStatus:SetPoint("RIGHT", -291, 0)
+    panel.scanStatus = Label(header, "GameFontHighlightSmall", 223, COLORS.muted)
+    panel.scanStatus:SetPoint("RIGHT", -437, 0)
     panel.scanStatus:SetJustifyH("RIGHT")
     panel.priceSource = Button(header, "Source: Compass", 148, 32, TogglePriceSource)
     panel.priceSource:SetPoint("RIGHT", -126, 0)
     AddHint(panel.priceSource, "Price source", "Switch between the Compass scan and saved prices from Auctionator when it is enabled.")
-    panel.scanButton = Button(header, "Scan AH", 115, 32, function()
+    panel.scanProfession = Button(header, "Scan profession", 148, 32, function() addon.ToggleScan(profession) end, true)
+    panel.scanProfession:SetPoint("RIGHT", -281, 0)
+    AddHint(panel.scanProfession, "Scan selected profession", "Look up materials, recipe books and specialty items for the selected profession. Shared materials update wherever they are used.")
+    panel.scanButton = Button(header, "Scan All", 115, 32, function()
         if addon.UsingAuctionatorPrices() then Calculate() else addon.ToggleScan() end
     end, true)
     panel.scanButton:SetPoint("RIGHT", -4, 0)
-    AddHint(panel.scanButton, "Refresh auction prices", "Scan at the Auction House in Compass mode. In Auctionator mode, read saved prices without starting a scan.")
+    AddHint(panel.scanButton, "Refresh auction prices", "Scan all professions in Compass mode. In Auctionator mode, read saved prices without starting a scan.")
     local sidebar = AuctionInset(panel, "auctionhouse-background-categories")
     sidebar:SetPoint("TOPLEFT", 16, -86)
     sidebar:SetPoint("BOTTOMLEFT", 16, 16)

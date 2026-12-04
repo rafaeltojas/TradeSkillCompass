@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.7
+
+At the Auction House, pick a profession and click its scan button to look up its materials, recipe books and specialty items in batches. Shared materials update for every profession that uses them. Other saved prices are kept, and **Scan All** is still available.
+
 ## 1.8.6
 
 When a step needs bolts, the planner can now buy some ready-made and craft the rest. The route and shopping list compare the quantities available at each price with the cloth still in your bags or bank. Only bolts you actually make can earn skill points. Black Mageweave Leggings are now available from Tailoring 170 in the published catalog.

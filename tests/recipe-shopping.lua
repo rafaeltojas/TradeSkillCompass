@@ -80,6 +80,13 @@ addon.OpenPanel()
 local panel = frames[addonName .. "Panel"]
 panel.to:SetText("3")
 panel.professions[171]:Click()
+assert(panel.scanProfession:IsShown() and panel.scanProfession:GetText()=="Scan Alchemy")
+local scanned, calls = nil, 0
+addon.ToggleScan = function(id) scanned, calls = id, calls + 1 end
+panel.scanProfession:Click()
+assert(scanned==171 and calls==1)
+panel.scanButton:Click()
+assert(scanned==nil and calls==2)
 local box = panel.purchaseBox
 local function shop()
     for i=1,panel.lineCount do

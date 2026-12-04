@@ -279,6 +279,39 @@ addon.itemNames[8932] = "Alterac Swiss"
 addon.itemNames[5956] = "Blacksmith Hammer"
 addon.itemNames[6219] = "Arclight Spanner"
 addon.itemNames[10498] = "Gyromatic Micro-Adjustor"
+-- Build the shopping universe for this profession, including materials that
+-- can replace a listed reagent (ore for bars, or the other size of essence).
+function addon.ProfessionScanItems(profession, mining, disenchant)
+    local items = {}
+    local function Add(item)
+        if not item or items[item] then return end
+        items[item] = true
+        local partner = addon.greaterEssence[item] or addon.lesserEssence[item]
+        if partner then Add(partner) end
+        for _, maker in ipairs(addon.components[item] or {}) do
+            if maker.profession == 186 and maker.learn <= mining and mining > 0 then
+                for reagent in pairs(maker.mats) do Add(reagent) end
+            end
+        end
+    end
+    for _, recipe in ipairs(addon.recipes[profession] or {}) do
+        for item in pairs(recipe.mats) do Add(item) end
+        for item in pairs(recipe.unlockMats or {}) do Add(item) end
+        Add(recipe.book)
+        if recipe.spec then Add(recipe.output) end
+        if recipe.requiredTool then Add(recipe.requiredTool.item) end
+    end
+    for _, rank in pairs(addon.GetRankSteps(profession, 1, 300, 0)) do
+        Add(rank.book)
+        for item in pairs(rank.mats or {}) do Add(item) end
+    end
+    if profession == 164 then Add(5956) end
+    if disenchant then
+        for item in pairs(addon.disenchantMaterials) do Add(item) end
+    end
+    return items
+end
+
 addon.recipeData = nil
 addon.recipeStations = nil
 addon.recipeTools = nil
