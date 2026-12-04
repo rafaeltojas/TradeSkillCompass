@@ -500,13 +500,13 @@ end
 
 local function StepTitle(step)
     if step.preparation then return step.name end
-    local estimate = step.chance == 1 and tostring(step.crafts) or "~" .. step.crafts
+    local estimate = step.chance == 1 and not step.estimatedComponentGain and tostring(step.crafts) or "~" .. step.crafts
     return ("%s × %s"):format(step.name, estimate)
 end
 
 local function CraftCount(step)
     if step.preparation then return end
-    return (step.chance == 1 and "" or "~") .. step.crafts
+    return (step.chance == 1 and not step.estimatedComponentGain and "" or "~") .. step.crafts
 end
 
 local function ComponentNote(step, expandedStep)
@@ -535,6 +535,9 @@ local function ComponentNote(step, expandedStep)
         table.sort(makes)
         if #uses > 0 then lines[#lines + 1] = "Use from earlier steps · " .. table.concat(uses, ", ") end
         if #makes > 0 then lines[#lines + 1] = "Make first · " .. table.concat(makes, ", ") end
+    end
+    if step.componentSkill and math.floor(step.componentSkill) > step.from then
+        lines[#lines + 1] = ("Estimated skill after making components: %d."):format(math.floor(step.componentSkill))
     end
     if #lines > 0 then return table.concat(lines, "\n") end
 end
@@ -1127,14 +1130,14 @@ local function CreatePurchaseBox()
         local selection = box.selection
         local from, to = PurchaseRange(box)
         addon.RefreshInventory(selection.options)
-        local buys, errorText, requirements = addon.PlanPurchases(selection.profession, selection.plan,
-            from, to, selection.options, selection.step)
+        local buys, errorText, requirements, buyFrom = addon.PlanPurchases(selection.profession, selection.plan,
+            from, to, selection.options, selection.step, addon.GetSkill(selection.profession))
         if not buys then SetPurchaseStatus(box, errorText); return end
         box.requirement = RequirementNote(requirements)
         box.from:ClearFocus()
         box.to:ClearFocus()
         local scope = selection.step and selection.step.name or selection.label
-        local ok, reason = addon.StartPurchaseQueue(SortedPurchases(buys), ("%s · Skill %d–%d"):format(scope, from, to),
+        local ok, reason = addon.StartPurchaseQueue(SortedPurchases(buys), ("%s · Skill %d–%d"):format(scope, buyFrom, to),
             selection.options.prices)
         if not ok then SetPurchaseStatus(box, reason) end
     end

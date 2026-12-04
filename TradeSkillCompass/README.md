@@ -6,6 +6,8 @@ Open the addon from the minimap, next to the Auction House, or with `/tscompass`
 
 The route shows how many crafted items to keep and any extra component crafts needed in later steps. **Shop this recipe** checks current inventory for that recipe. **Shop skill range** also includes tools and rank preparations scheduled within that interval.
 
+When you make materials such as cloth bolts, the route estimates how far those crafts advance your profession before counting the finished items. The step shows the expected skill after making the materials. Bolts in your bags or bank and bolts bought at auction give no new points. If your actual skill gains differ, enter your current skill in **Start** and calculate again.
+
 Expand a route step to see materials and alternative recipes. In **Shopping List**, compare the Auction House and vendor subtotals, view all materials or purchases by step, and copy the full list. The planner includes a reference price for each trainer recipe in the catalog, including recipes used to make components. It charges once per new lesson. Known recipes cost nothing. If your character recorded a trainer quote, that price takes priority. Expand a step to see each fee and its source.
 
 Open **Trainers** to look up each rank for Horde and Alliance, even before your first scan. The route shows where your faction can raise its skill cap. An on-screen reminder appears when your character qualifies and again if you reach the cap before training. Cooking and First Aid list the Expert books and Artisan quests.
@@ -35,6 +37,8 @@ The route, shopping list, and purchase assistant show special crafting requireme
 Limited-stock vendor offers are excluded from material costs. The route can use owned materials, craft components, or buy from the Auction House. One-time recipe or book purchases can still show a limited-stock vendor with an availability warning.
 
 ## Data and credits
+
+- Training levels for cloth bolts, Woolen Bag and Runecloth Belt were checked against the [WoW Forever Tailoring tables](https://wowforever.wclbox.com/en/zhuanye/tailoring).
 
 - Recipe training fees are keyed by learned spell ID. Reference prices come from the [Timesaver profession tables](https://timesaver.gg/tools/wow-forever/professions/engineering), which credit Wowhead Forever. Where available, we use a trainer quote recorded at Neutral or Friendly standing from [Efficient Games' WoW Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf), adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Your trainer may offer a different price. [Goldthorn Tea](https://www.wowhead.com/forever/spell=13028/goldthorn-tea) and the [three First Aid lessons after Triage](https://www.wowhead.com/forever/guide/professions/first-aid/overview) are free through NPC dialogue.
 

@@ -256,7 +256,7 @@ function Context:Supply(item, skill, needed)
     self.resolving[item] = true
     for _, recipe in ipairs(addon.components[item] or {}) do
         if self:CanMake(recipe, skill) then
-            local cost
+            local cost, materialGain
             local reagent, count = next(recipe.mats)
             if recipe.profession == 186 and reagent and not next(recipe.mats, reagent) then
                 local oreBags, oreBank = self:Owned(reagent)
@@ -266,12 +266,16 @@ function Context:Supply(item, skill, needed)
                     if not quote or unit < quote.cost then quote = {cost = unit, recipe = recipe} end
                 end
             else
-                cost = self:Materials(recipe.mats, skill)
+                cost, materialGain = self:Materials(recipe.mats, skill)
             end
             if cost then
                 local fee = toSource > 0 and self:ComponentFee(recipe) or 0
                 local unit = (cost / recipe.yield * toSource + fee) / quantity
-                if not quote or unit < quote.cost then quote = {cost = unit, source = "Craft", recipe = recipe} end
+                if not quote or unit < quote.cost then
+                    local chance = recipe.profession == self.profession and Chance(recipe, skill, true, self.skillUpMultiplier) or 0
+                    quote = {cost = unit, source = "Craft", recipe = recipe,
+                        gain = (chance + materialGain) * toSource / (quantity * recipe.yield)}
+                end
             end
         end
     end
@@ -281,7 +285,7 @@ function Context:Supply(item, skill, needed)
 end
 
 function Context:Materials(mats, skill, crafts)
-    local cost = 0
+    local cost, gain = 0, 0
     for item, quantity in pairs(mats or {}) do
         local greater, lesser = addon.greaterEssence[item], addon.lesserEssence[item]
         if greater or lesser then
@@ -296,9 +300,10 @@ function Context:Materials(mats, skill, crafts)
             local quote = self:Supply(item, skill)
             if not quote then return nil end
             cost = cost + quantity * quote.cost
+            gain = gain + quantity * (quote.gain or 0)
         end
     end
-    return cost
+    return cost, gain
 end
 
 function Context:Unlock(recipe, previewSpecialty)
@@ -367,11 +372,11 @@ function Context:OutputValue(item)
 end
 
 function Context:CraftPrice(recipe, skill, crafts)
-    local gross = self:Materials(recipe.mats, skill, crafts)
+    local gross, gain = self:Materials(recipe.mats, skill, crafts)
     if not gross then return nil end
-    if self.options.cashMode then return gross end
+    if self.options.cashMode then return gross, gain end
     -- Extra failures should never earn a more favorable score.
-    return math.max(0, gross - self:OutputValue(recipe.output) * recipe.yield) + gross * 0.0001
+    return math.max(0, gross - self:OutputValue(recipe.output) * recipe.yield) + gross * 0.0001, gain
 end
 
 local function NewContext(profession, options, volume)
@@ -414,9 +419,9 @@ local function Optimize(context, candidates, startSkill, target)
         for _, candidate in ipairs(candidates) do
             local recipe = candidate.recipe
             local chance = context:Chance(recipe, skill)
-            local price = chance and context:CraftPrice(recipe, skill, candidate.batchSkills)
-            if price then
-                choices[#choices + 1] = {candidate = candidate, cost = price / chance}
+            if chance then
+                local price, gain = context:CraftPrice(recipe, skill, candidate.batchSkills)
+                if price then choices[#choices + 1] = {candidate = candidate, cost = price / (chance + gain)} end
             end
         end
         if #choices == 0 then
@@ -458,12 +463,40 @@ end
 
 local function ExpectedAttempts(context, recipe, from, to)
     local attempts = 0
-    for skill = from, to - 1 do
+    for skill = math.floor(from), to - 1 do
         local chance = context:Chance(recipe, skill)
         if not chance then return nil end
-        attempts = attempts + 1 / chance
+        attempts = attempts + (1 - math.max(0, from - skill)) / chance
     end
     return attempts
+end
+
+-- Spend each batch at the skill at which it is actually made, after its own
+-- reagents and before the finished item. Preserve partial expected points.
+local function CreditComponent(context, row, recipe, casts)
+    if not row.recipe or recipe.profession ~= context.profession then return end
+    local progress = row.componentSkill or row.from
+    local before = progress
+    while progress < row.to and casts > 0 do
+        local skill = math.floor(progress)
+        local chance = Chance(recipe, skill, true, context.skillUpMultiplier)
+        if not chance then break end
+        if chance < 1 then row.estimatedComponentGain = true end
+        local needed = (skill + 1 - progress) / chance
+        if casts + 0.000001 < needed then
+            progress = progress + casts * chance
+            break
+        end
+        casts, progress = casts - needed, skill + 1
+    end
+    if progress == before then return end
+    row.componentSkill = progress
+    -- A short range may end while making the reagents for its first item.
+    if not row.levelingComponent and progress >= row.from + 1 and context:Chance(recipe, row.from)
+        and not (context.options.excluded and context.options.excluded[recipe.id]) then
+        row.levelingComponent = recipe
+        row.componentEnd = math.min(math.floor(progress), context.options.allowGreen and recipe.gray or recipe.green)
+    end
 end
 
 local function AddBuy(row, item, quantity, source, total, quote)
@@ -560,10 +593,12 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
     row.components[recipe.id] = (row.components[recipe.id] or 0) + casts
     context:PayTrainer(row, recipe)
     context.resolving[item] = true
+    local missing = row.missing
     for reagent, count in pairs(recipe.mats) do
         Spend(context, row, pool, reagent, count * casts, skill)
     end
     context.resolving[item] = nil
+    if row.missing == missing then CreditComponent(context, row, recipe, casts) end
     local extra = produced - quantity
     if extra > 0 then
         pool[item] = pool[item] or {}
@@ -672,6 +707,90 @@ end
 
 local function NewStep(from, to)
     return {from = from, to = to, gross = 0, returned = 0, buys = {}, components = {}}
+end
+
+local function CopyCounts(counts)
+    local copy = {}
+    for key, count in pairs(counts) do copy[key] = count end
+    return copy
+end
+
+-- Price trial batches against the same remaining inventory and auction lots.
+-- The trial must not reserve materials, charge lessons or mark earlier output
+-- as kept in the real shopping list.
+local function PreviewBatch(context, pool, trained, recipe, from, to, crafts)
+    local preview = NewContext(context.profession, context.options, context.volume)
+    preview.ownedSpent = CopyCounts(context.ownedSpent)
+    preview.spent = CopyCounts(context.spent)
+    preview.paidFees = CopyCounts(context.paidFees)
+    local stock = {}
+    for item, entries in pairs(pool) do
+        local quantity = 0
+        for _, entry in ipairs(entries) do quantity = quantity + entry.quantity end
+        if quantity > 0 then stock[item] = {{quantity = quantity}} end
+    end
+    local row = NewStep(from, to)
+    row.recipe = recipe
+    SpendUnlock(preview, row, stock, recipe, CopyCounts(trained), from)
+    SpendMaterials(preview, row, stock, recipe.mats, crafts, from)
+    return row
+end
+
+local function HasComponents(mats)
+    for item in pairs(mats or {}) do
+        if addon.components[item] then return true end
+    end
+end
+
+local function NextMaterialUnlock(context, mats, skill, limit, visiting)
+    for item in pairs(mats) do
+        if addon.components[item] and not visiting[item] then
+            visiting[item] = true
+            for _, part in ipairs(addon.components[item]) do
+                if part.profession == context.profession and context:CanMake(part, limit - 1) then
+                    local unlock = math.max(part.learn, context:FirstCraftSkill(part))
+                    if unlock > skill then
+                        limit = math.min(limit, unlock)
+                    else
+                        limit = NextMaterialUnlock(context, part.mats, skill, limit, visiting)
+                    end
+                end
+            end
+            visiting[item] = nil
+        end
+    end
+    return limit
+end
+
+local function SizeStep(context, pool, trained, recipe, from, to)
+    local upper = Ceil(ExpectedAttempts(context, recipe, from, to))
+    if not HasComponents(recipe.mats) and not HasComponents(recipe.unlockMats) then return recipe, to, upper end
+    local function Probe(crafts)
+        local row = PreviewBatch(context, pool, trained, recipe, from, to, crafts)
+        return row, Ceil(ExpectedAttempts(context, recipe, row.componentSkill or from, to))
+    end
+    local winner, needed = Probe(upper)
+    if needed == upper then return recipe, to, upper end
+    local low = 1
+    -- For example, enough linen bolts to reach 50 leave the same number of
+    -- bags to make regardless of how many more gray bolts the batch needs.
+    local test = math.max(1, needed)
+    while low < upper do
+        local trial, remaining = Probe(test)
+        if test >= remaining then
+            upper, winner = test, trial
+        else
+            low = test + 1
+        end
+        test = math.floor((low + upper) / 2)
+    end
+    if winner.componentSkill == to and winner.levelingComponent then
+        local component, last = winner.levelingComponent, winner.componentEnd
+        -- Stop at the target even if finishing the parent would take more
+        -- materials. Its component may itself have trainable ingredients.
+        return SizeStep(context, pool, trained, component, from, last)
+    end
+    return recipe, to, upper
 end
 
 function addon.GetRouteRequirements(plan, from, to)
@@ -823,10 +942,14 @@ local function Present(context, ranges, startSkill, reached, target, cap, toolSt
             for at in pairs(toolSteps) do
                 if at > skill and at < limit then limit = at end
             end
-            local recipe = range.recipe
+            -- A garment can be learned before its bolt. Start using the new
+            -- source as soon as it unlocks, even within the same recipe run.
+            limit = NextMaterialUnlock(context, range.recipe.mats, skill, limit, {})
+            local recipe, last, crafts = SizeStep(context, pool, trained, range.recipe, skill, limit)
+            limit = last
             local row = NewStep(skill, limit)
             row.recipe, row.name = recipe, recipe.name
-            row.crafts = Ceil(ExpectedAttempts(context, recipe, skill, limit))
+            row.crafts = crafts
             row.chance = context:Chance(recipe, limit - 1)
             SpendUnlock(context, row, pool, recipe, trained, skill)
             SpendMaterials(context, row, pool, recipe.mats, row.crafts, skill)
@@ -865,9 +988,10 @@ local function EstimatedSegment(context, candidate, from, to)
     local cost = candidate.fee
     for skill = from, to - 1 do
         local chance = context:Chance(candidate.recipe, skill)
-        local price = chance and context:CraftPrice(candidate.recipe, skill, to - from)
+        if not chance then return nil end
+        local price, gain = context:CraftPrice(candidate.recipe, skill, to - from)
         if not price then return nil end
-        cost = cost + price / chance
+        cost = cost + price / (chance + gain)
     end
     return cost
 end
@@ -1060,7 +1184,6 @@ function addon.PlanRoute(profession, startSkill, target, options, replacement)
                     if estimate and estimate <= baseline + math.max(500, baseline * 0.25) then
                         choices[#choices + 1] = {
                             recipe = candidate.recipe,
-                            crafts = Ceil(ExpectedAttempts(context, candidate.recipe, row.from, row.to)),
                             estimate = estimate,
                         }
                     end
@@ -1071,16 +1194,18 @@ function addon.PlanRoute(profession, startSkill, target, options, replacement)
             for index = #choices, 1, -1 do
                 local choice = choices[index]
                 local recipe = choice.recipe
-                local preview = NewStep(row.from, row.to)
                 local previewContext = NewContext(profession, options, volume)
-                SpendUnlock(previewContext, preview, {}, recipe, {}, row.from)
-                SpendMaterials(previewContext, preview, {}, recipe.mats, choice.crafts, row.from)
-                SettleEssences(previewContext)
+                local preview = Present(previewContext, {{from = row.from, to = row.to, recipe = recipe}},
+                    row.from, row.to, row.to, options.cap, {})
+                choice.crafts = 0
+                for _, step in ipairs(preview.steps) do
+                    if step.recipe == recipe then choice.crafts = choice.crafts + step.crafts end
+                end
                 choice.cash = preview.gross
-                choice.balance = context:OutputValue(recipe.output) * recipe.yield * choice.crafts - preview.gross
+                choice.balance = -preview.net
                 local actual = options.cashMode and choice.cash or math.max(0, -choice.balance)
                 local current = options.cashMode and row.gross or math.max(0, row.gross - row.returned)
-                if preview.missing or actual > current + math.max(500, current * 0.25) then
+                if choice.crafts == 0 or preview.unpriced or actual > current + math.max(500, current * 0.25) then
                     table.remove(choices, index)
                 end
             end
@@ -1130,10 +1255,14 @@ function addon.ApplySpecialty(profession, plan, offer, options)
     return ReplaceInterval(profession, plan, offer.recipe, offer.from, to, options)
 end
 
-function addon.PlanPurchases(profession, plan, from, to, options, selectedStep)
+function addon.PlanPurchases(profession, plan, from, to, options, selectedStep, currentSkill)
     if not from or not to or from % 1 ~= 0 or to % 1 ~= 0
         or from < plan.start or to > plan.reached or from >= to then
         return nil, ("Choose a range inside %d–%d."):format(plan.start, plan.reached)
+    end
+    if currentSkill and options.skill and currentSkill > options.skill and plan.start >= options.skill then
+        from = math.max(from, currentSkill)
+        if from >= to then return nil, "You have already reached this skill range." end
     end
     local ranges = {}
     for _, step in ipairs(plan.steps) do
@@ -1148,5 +1277,5 @@ function addon.PlanPurchases(profession, plan, from, to, options, selectedStep)
     -- their original route skill, never moved forward to the selection start.
     local tools = selectedStep and {} or RankTools(context, plan.start, plan.reached, options.cap)
     local preview = Present(context, ranges, from, to, to, options.cap, tools)
-    return preview.shopping, nil, addon.GetRouteRequirements(preview)
+    return preview.shopping, nil, addon.GetRouteRequirements(preview), from
 end

@@ -18,17 +18,18 @@ local dynamite = {from=36, to=59, recipe=addon.recipeByID[3919]}
 local plan = fixed(powder, dynamite)
 local source, consumer = unpack(plan.steps)
 local needed = consumer.crafts * consumer.recipe.mats[4357]
-assert(source.crafts == 50 and needed == 84 and source.keep == 50)
-assert(source.laterCrafts == 34 and consumer.fromEarlier[4357] == 50 and consumer.components[3918] == 34)
-assert(plan.shopping["AH:2835"].quantity == 84 and source.returned == 0)
-assert(not plan.shopping["AH:4357"] and plan.shopping["AH:2589"].quantity == 84)
+assert(source.crafts == 50 and needed == 79 and source.keep == 50)
+assert(source.laterCrafts == 29 and consumer.fromEarlier[4357] == 50 and consumer.components[3918] == 29)
+assert(math.floor(consumer.componentSkill) == 39)
+assert(plan.shopping["AH:2835"].quantity == needed and source.returned == 0)
+assert(not plan.shopping["AH:4357"] and plan.shopping["AH:2589"].quantity == needed)
 local function shop(plan, step)
     return assert(addon.PlanPurchases(202, plan, step.from, step.to, options, step))
 end
 -- Shop from actual bags, including when the player has fewer than the planned 50.
 owned[4357] = 48
 local selected = shop(plan, consumer)
-assert(selected["AH:2835"].quantity == 36 and selected["Bags:4357"].quantity == 48)
+assert(selected["AH:2835"].quantity == 31 and selected["Bags:4357"].quantity == 48)
 owned[4357] = nil
 -- The deficit can also be purchased when cheaper. Don't label those as later crafts.
 options.prices[4357].price = 1

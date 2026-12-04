@@ -69,8 +69,9 @@ options.prices[2589] = {price=10}
 options.prices[part] = {price=50}
 assert(scopeRoute().steps[1].training == 200)
 options.prices[part] = {price=100}
-local mixed = addon.PlanRoute(202, 70, 73, options, {ranges={
-    {from=70,to=71,recipe=scope}, {from=71,to=73,recipe=competing}}, reached=73})
+-- Two component crafts and one scope now cover three skill points.
+local mixed = addon.PlanRoute(202, 70, 75, options, {ranges={
+    {from=70,to=73,recipe=scope}, {from=73,to=75,recipe=competing}}, reached=75})
 assert(mixed.steps[1].training == 320 and #mixed.steps[1].lessons == 2)
 assert(not mixed.steps[2].training and mixed.gross == 360 and mixed.unknownFees == 0)
 

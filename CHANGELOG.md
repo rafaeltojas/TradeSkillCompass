@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.3
+
+When you make cloth bolts while leveling Tailoring, the route now counts the skill you expect to gain before it tells you how many bags or garments to make. This works from 1 to 300 and also applies to crafted materials in other professions. The shopping list asks for fewer materials when those crafts help you level.
+
 ## 1.8.2
 
 The **Sell crafts on AH** option now explains where its estimate comes from. Auctionator records the lowest asking price. An item listed for 5 gold might sell for less or never sell.
