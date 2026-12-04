@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.8
+
+Recipe directions now show (Horde) or (Alliance) before each faction-specific vendor’s name. Where both factions have a seller, their names are separated so you can find yours at a glance.
+
 ## 1.8.7
 
 At the Auction House, pick a profession and click its scan button to look up its materials, recipe books and specialty items in batches. Shared materials update for every profession that uses them. Other saved prices are kept, and **Scan All** is still available.

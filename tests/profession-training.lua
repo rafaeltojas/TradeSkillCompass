@@ -4,6 +4,12 @@ for _, file in ipairs({"Recipes", "VendorData", "Disenchant", "Requirements", "C
     assert(loadfile(file .. ".lua"))("TradeSkillCompass", addon)
 end
 
+-- Faction labels precede vendor names, including a name that starts with H.
+assert(addon.recipeByID[17554].detail == "(Horde) Kor'geld · Orgrimmar / (Alliance) Soolie Berryfizz · Ironforge")
+assert(addon.recipeByID[9937].detail == "(Alliance) Harggan · The Hinterlands / (Horde) Gharash")
+assert(addon.recipeByID[3939].detail:find(" / Jinky Twizzlefixxit", 1, true))
+assert(addon.vendorBooks[16072][2] == "(Horde) Wulan / (Alliance) Shandrina")
+
 for _, profession in ipairs(addon.professions) do
     local id = profession[1]
     for _, faction in ipairs({"Horde", "Alliance"}) do

@@ -32,10 +32,10 @@ addon.vendorSupplies = {
 }
 
 addon.vendorBooks = {
-    [16072] = {10000, "Wulan (Horde) / Shandrina (Alliance)"},
-    [16084] = {10000, "Balai Lok'Wein (Horde) / Deneb Walker (Alliance)"},
-    [16112] = {2200, "Balai Lok'Wein (Horde) / Deneb Walker (Alliance)"},
-    [16113] = {5000, "Balai Lok'Wein (Horde) / Deneb Walker (Alliance)"},
+    [16072] = {10000, "(Horde) Wulan / (Alliance) Shandrina"},
+    [16084] = {10000, "(Horde) Balai Lok'Wein / (Alliance) Deneb Walker"},
+    [16112] = {2200, "(Horde) Balai Lok'Wein / (Alliance) Deneb Walker"},
+    [16113] = {5000, "(Horde) Balai Lok'Wein / (Alliance) Deneb Walker"},
     [8030] = {10000, "Magnus Frostwake (equip Spectral Essence)", true, 13544},
     [12819] = {16000, "Magnus Frostwake (equip Spectral Essence)", true, 13544},
     [12838] = {20000, "Magnus Frostwake (equip Spectral Essence)", true, 13544},
