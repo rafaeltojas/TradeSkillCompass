@@ -78,15 +78,27 @@ local function Distance(npc, geo, origin)
     return 5, 0
 end
 
-function addon.FindTrainer(spell, faction, origin)
+local function TrainerLocation(npc, geo)
+    local zone = not npc[4] and npc[6] or geo.zone
+    local location = npc[1] .. (zone and (" · " .. zone) or "")
+    if npc[4] then location = location .. (" [%.1f, %.1f]"):format(npc[4], npc[5]) end
+    return location
+end
+
+function addon.FindTrainer(spell, faction, origin, list)
     if not spell or (faction ~= "Horde" and faction ~= "Alliance") then return end
     origin = origin or addon.TrainerOrigin()
     local side = faction:sub(1, 1)
     local best, bestGeo, bestGroup, bestDistance, bestID
+    local seen = list and {}
     local function Consider(id, npc)
         if not npc or (npc[2] ~= side and npc[2] ~= "B") then return end
         local geo = Geography(npc)
         local group, distance = Distance(npc, geo, origin)
+        if list and not seen[id] then
+            seen[id] = true
+            list[#list + 1] = {group = group, distance = distance, id = id, location = TrainerLocation(npc, geo)}
+        end
         if not best or group < bestGroup or group == bestGroup and
             (distance < bestDistance or distance == bestDistance and id < bestID) then
             best, bestGeo, bestGroup, bestDistance, bestID = npc, geo, group, distance, id
@@ -100,12 +112,75 @@ function addon.FindTrainer(spell, faction, origin)
     for id, visit in pairs(visits or {}) do
         if visit.spells[spell] then Consider(id, visit.npc) end
     end
-    if best then
-        local zone = not best[4] and best[6] or bestGeo.zone
-        local location = best[1] .. (zone and (" · " .. zone) or "")
-        if best[4] then location = location .. (" [%.1f, %.1f]"):format(best[4], best[5]) end
-        return location, bestGroup, bestID
+    if list then
+        table.sort(list, function(a, b)
+            if a.group ~= b.group then return a.group < b.group end
+            if a.distance ~= b.distance then return a.distance < b.distance end
+            return a.id < b.id
+        end)
     end
+    if best then return TrainerLocation(best, bestGeo), bestGroup, bestID end
+end
+
+-- Keep the complete set of known learning methods visible independently
+-- of the single method charged to a route step.
+function addon.RecipeLearningSources(recipe, skill, options, origin)
+    local rows = {}
+    local method, ownedBook = addon.RecipeLearningMethod(recipe, skill, options)
+    local training = addon.RecipeTrainingSkill(recipe, options)
+    local side = options.faction
+    local otherFaction
+    if not training and recipe.lesson then
+        training, otherFaction = recipe.lesson.skill, recipe.lesson.faction
+    end
+    local trainers = {}
+    addon.FindTrainer(recipe.id, otherFaction or side, origin, trainers)
+    if training or #trainers > 0 then
+        local title = training and ("Trainer · skill %d"):format(training) or "Trainer"
+        if otherFaction then title = title .. " · " .. "confirmed for " .. otherFaction end
+        local locations = {}
+        for _, trainer in ipairs(trainers) do locations[#locations + 1] = trainer.location end
+        rows[#rows + 1] = {title = title, method = "trainer", selected = method == "trainer",
+            note = #locations > 0 and table.concat(locations, "   •   ") or "Trainer location not recorded."}
+    end
+    if recipe.source == "starter" then
+        rows[#rows + 1] = {title = "Learned automatically with the profession", method = "starter"}
+    end
+    if recipe.book then
+        local notes, seen = {}, {}
+        local function Note(text)
+            if text and text ~= "" and not seen[text] then
+                notes[#notes + 1], seen[text] = text, true
+            end
+        end
+        Note(recipe.detail)
+        for _, originText in ipairs(addon.teachingItemOrigins and addon.teachingItemOrigins[recipe.book] or {}) do Note(originText) end
+        local book = addon.vendorBooks[recipe.book]
+        if book then Note(book[2]) end
+        local offers = addon.vendorCatalog and addon.vendorCatalog[side]
+        local vendor = offers and offers[recipe.book]
+        if vendor then Note(vendor[2] .. (vendor[3] and " · Limited stock" or "")) end
+        local observed = options.merchants and options.merchants[recipe.book]
+        if observed then Note(observed.name) end
+        local auction = options.prices and options.prices[recipe.book]
+        if auction and auction.price and auction.price > 0 and not table.concat(notes, " "):lower():find("auction house", 1, true) then
+            Note("Listed on the Auction House in your scan.")
+        end
+        rows[#rows + 1] = {title = options.hasItem(recipe.book) and "Recipe item · already owned" or "Recipe item",
+            method = "book", item = recipe.book, skill = recipe.bookSkill, note = table.concat(notes, " · "),
+            selected = method == "book" or method == "quest" or ownedBook == recipe.book}
+        local alt = recipe.alternateBook
+        if alt then
+            local notes = {alt.note}
+            for _, originText in ipairs(addon.teachingItemOrigins[alt.item] or {}) do notes[#notes + 1] = originText end
+            rows[#rows + 1] = {title = options.hasItem(alt.item) and "Recipe item · already owned" or "Recipe item",
+                item = alt.item, method = "book", skill = alt.skill, selected = ownedBook == alt.item,
+                note = table.concat(notes, " · ")}
+        end
+    elseif recipe.source ~= "trainer" and recipe.source ~= "starter" then
+        rows[#rows + 1] = {title = recipe.detail or "Learning source unconfirmed", method = recipe.source}
+    end
+    return rows
 end
 
 function addon.RecordTrainerServices(spells)

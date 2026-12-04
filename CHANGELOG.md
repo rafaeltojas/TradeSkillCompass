@@ -1,5 +1,11 @@
 # What's new in TradeSkill Compass
 
+## 1.8.10
+
+- Expand a recipe to see its known learning options, even if you already know it. Trainers appear first, with the closest confirmed instructor for your faction at the top. Recipe items, vendors, drops and quests remain visible where recorded.
+- Across six professions, routes and shopping lists now use eligible trainer lessons for 31 recipes that also have a teaching item. An item you already own can save the fee. If the trainer teaches the recipe later or serves another faction, the route can still use the book.
+- Herb Baked Egg is learned with Cooking. The shopping list no longer asks you to buy the recipe.
+
 ## 1.8.9
 
 Silk Bandage now directs you to a First Aid trainer at skill 150 and includes the training fee. The route and shopping list only ask for Manual: Heavy Silk Bandage when you need to learn Heavy Silk Bandage at skill 180 or later.

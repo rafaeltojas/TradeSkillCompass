@@ -609,21 +609,45 @@ local function RankHint(step)
     return rank and rank.detail or step.detail
 end
 
-local function EachTrainingFee(step, show)
+local function EachTrainingFee(step, show, skipSpell)
     if step.trainingRank and step.training then show("Rank training", step.training, RankHint(step)) end
     for _, lesson in ipairs(step.lessons or {}) do
         local label = lesson.fee == nil and "Trainer fee unavailable" or lesson.source
         local location, group = addon.FindTrainer(lesson.spell, trainerFaction, trainerOrigin)
         local hint = location and ((group <= 3 and "Nearby trainer · " or "Known trainer · ") .. location)
             or "Trainer location not recorded for your faction."
-        show(label .. " · " .. lesson.name, lesson.fee, hint)
+        if lesson.spell ~= skipSpell then show(label .. " · " .. lesson.name, lesson.fee, hint) end
     end
 end
 
-local function ShowTrainingFees(step)
+local function ShowTrainingFees(step, skipSpell)
     EachTrainingFee(step, function(label, fee, hint)
         AddLine(label, "detail", {indent = TEXT_COLUMN, total = fee, metric = "training", note = hint})
-    end)
+    end, skipSpell)
+end
+
+local function ShowRecipeSources(recipe, skill, step)
+    if not recipe then return end
+    for _, source in ipairs(addon.RecipeLearningSources(recipe, skill, planOptions, trainerOrigin)) do
+        local title = source.title
+        if source.item then title = title .. " · " .. Name(source.item) end
+        if source.skill then title = title .. (" · skill %d"):format(source.skill) end
+        if source.selected and step then
+            local planned = source.method == "trainer" and step.lessons or
+                source.item and (step.buys["AH:" .. source.item] or step.buys["Vendor:" .. source.item])
+            if planned then title = title .. " · planned" end
+        end
+        local fee
+        if source.method == "trainer" and step then
+            for _, lesson in ipairs(step.lessons or {}) do
+                if lesson.spell == recipe.id then
+                    fee = lesson.fee
+                    if fee == nil then title = title .. " · fee unknown" end
+                end
+            end
+        end
+        AddLine(title, "detail", {indent = TEXT_COLUMN, item = source.item, note = source.note, total = fee, metric = "training"})
+    end
 end
 
 local function ShowRoute()
@@ -643,10 +667,12 @@ local function ShowRoute()
         })
         if open then
             AddRecipePurchase(step)
-            if step.detail and not step.trainingRank and not (step.detail == "Trainer" and step.lessons) then
+            local recipe = step.recipe or step.toolRecipe
+            ShowRecipeSources(recipe, step.from, step)
+            if step.preparation and step.detail and not step.trainingRank then
                 AddLine(step.detail, "detail", {indent = TEXT_COLUMN})
             end
-            ShowTrainingFees(step)
+            ShowTrainingFees(step, recipe and recipe.id)
             ShowEssenceConversions(step, TEXT_COLUMN)
             for _, purchase in ipairs(SortedPurchases(step.buys)) do AddPurchaseLine(purchase, TEXT_COLUMN) end
             if not step.preparation then
@@ -719,6 +745,7 @@ local function ShowSpecialties()
             action = function(row) ToggleStep(index, row) end,
         })
         if open then
+            ShowRecipeSources(offer.recipe, offer.from)
             AddLine("Estimated AH proceeds per craft", "detail", {
                 indent = TEXT_COLUMN, total = offer.proceeds, metric = "AH",
                 note = offer.estimated and "Some input costs use minimum prices from the saved scan." or nil,
@@ -793,7 +820,9 @@ local function ShowShopping()
         })
         if open then
             AddRecipePurchase(step)
-            ShowTrainingFees(step)
+            local recipe = step.recipe or step.toolRecipe
+            ShowRecipeSources(recipe, step.from, step)
+            ShowTrainingFees(step, recipe and recipe.id)
             if not step.lessons and not step.training and not next(step.buys) then
                 AddLine("No purchases required for this step.", "detail", {indent = TEXT_COLUMN})
             end

@@ -19,6 +19,7 @@ local function InitMarket()
     TradeSkillCompassDB = TradeSkillCompassDB or {}
     TradeSkillCompassDB.markets = TradeSkillCompassDB.markets or {}
     TradeSkillCompassCharacterDB = TradeSkillCompassCharacterDB or {}
+    TradeSkillCompassCharacterDB.trainerSkills = TradeSkillCompassCharacterDB.trainerSkills or {}
     TradeSkillCompassCharacterDB.known = TradeSkillCompassCharacterDB.known or {}
     TradeSkillCompassCharacterDB.trainerFees = TradeSkillCompassCharacterDB.trainerFees or {}
     TradeSkillCompassCharacterDB.rankNotices = TradeSkillCompassCharacterDB.rankNotices or {}
@@ -284,6 +285,12 @@ local function CaptureTrainer()
         local id = link and tonumber(link:match("spell:(%d+)") or link:match("enchant:(%d+)"))
         if id then
             services[id] = true
+            if addon.recipeByID[id] and GetTrainerServiceSkillReq then
+                local _, rank = GetTrainerServiceSkillReq(index)
+                if type(rank) == "number" and rank > 0 then
+                    TradeSkillCompassCharacterDB.trainerSkills[id] = rank
+                end
+            end
             local price = GetTrainerServiceCost and GetTrainerServiceCost(index)
             if price and price > 0 and addon.recipeByID[id] then
                 TradeSkillCompassCharacterDB.trainerFees[id] = price
@@ -392,6 +399,7 @@ function addon.PreparePlanOptions(profession, startSkill, target, cash, green, s
     snapshot.depth = snapshot.depth or {}
     local options = {
         prices = snapshot.prices, depth = snapshot.depth, priceSource = snapshot.source, merchants = addon.market.merchants,
+        trainerSkills = TradeSkillCompassCharacterDB.trainerSkills,
         trainerFees = TradeSkillCompassCharacterDB.trainerFees, sellPrices = sellPrices,
         skill = skill, cap = skill == 0 and startSkill == 1 and 0 or
             (skill > 0 and startSkill >= skill and cap or nil), mining = mining, level = UnitLevel("player") or 1,

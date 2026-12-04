@@ -38,7 +38,15 @@ The route, shopping list, and purchase assistant show special crafting requireme
 
 Limited-stock vendor offers are excluded from material costs. The route can use owned materials, craft components, or buy from the Auction House. One-time recipe or book purchases can still show a limited-stock vendor with an availability warning.
 
+## Recipe learning options
+
+Expand a step in Route or Shopping List, or a recipe in Specializations, to see its known sources. The planner checks your faction, the skill at that step and any teaching item in your bags or bank. Trainer locations appear closest first when positions are available. Only the selected method is included in the cost.
+
 ## Data and credits
+
+- Teaching-item vendor observations (launch builds), quest rewards and NPC drops (build 71139) are adapted from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a7aa4e03b3c371c0f7f3f099531f38fe0ce2f417/data/wowf) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
+- Recipes with both a book and a trainer were cross-checked by spell ID against the [Forever trainer observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a7aa4e03b3c371c0f7f3f099531f38fe0ce2f417/data/wowf) (Efficient Games, CC BY 4.0), the [Forever client skill records](https://wago.tools/db2/SkillLineAbility?build=1.60.1.71037), and the [Forever trainer entry for Lucan Cordell](https://www.wowhead.com/forever/npc=1317/lucan-cordell). Some recipes have different skill requirements for the [teaching item](https://www.wowhead.com/forever/item=253886/pattern-novice-arcanists-sash) and the [trainer lesson](https://zephras.com/forever/enUS/npc/3484/).
 
 - The [Silk Bandage trainer records](https://zephras.com/forever/enUS/spell/7928/) provide the reference fee. [Manual: Heavy Silk Bandage](https://www.wowhead.com/forever/item=16112/manual-heavy-silk-bandage) teaches the separate heavy recipe.
 

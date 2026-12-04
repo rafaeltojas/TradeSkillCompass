@@ -112,23 +112,27 @@ function Context:CanMake(recipe, skill)
         and (not recipe.spec or self.options.hasSpec(recipe.spec) or self.options.known(recipe))
         and not (self.options.excluded and self.options.excluded[recipe.id])
         and self:FirstCraftSkill(recipe) <= usableSkill
-        and (self.options.known(recipe) or not recipe.book and (recipe.source == "starter" or recipe.source == "trainer"))
+        and self:CanLearnComponent(recipe, usableSkill)
+end
+
+function Context:CanLearnComponent(recipe, skill)
+    local method = addon.RecipeLearningMethod(recipe, skill, self.options)
+    return method == "known" or method == "starter" or method == "trainer" or method == "owned"
 end
 
 function Context:TrainerPrice(recipe)
-    if recipe.source ~= "trainer" then return end
     local observed = self.options.trainerFees and self.options.trainerFees[recipe.id]
     if observed ~= nil then return observed, "Trainer quote" end
-    return addon.trainerPrices[recipe.id], "Reference trainer fee"
+    return (recipe.lesson and recipe.lesson.fee) or (addon.trainerPrices and addon.trainerPrices[recipe.id]), "Reference trainer fee"
 end
 
-function Context:ComponentFee(recipe)
-    if self.paidFees[recipe.id] or self.options.known(recipe) then return 0 end
+function Context:ComponentFee(recipe, skill)
+    if self.paidFees[recipe.id] or addon.RecipeLearningMethod(recipe, skill, self.options) ~= "trainer" then return 0 end
     return self:TrainerPrice(recipe) or 0
 end
 
-function Context:PayTrainer(row, recipe)
-    if recipe.source ~= "trainer" or self.paidFees[recipe.id] or self.options.known(recipe) then return end
+function Context:PayTrainer(row, recipe, skill)
+    if self.paidFees[recipe.id] or addon.RecipeLearningMethod(recipe, skill, self.options) ~= "trainer" then return end
     self.paidFees[recipe.id] = true
     local fee, source = self:TrainerPrice(recipe)
     row.lessons = row.lessons or {}
@@ -159,7 +163,7 @@ local function CheapestBatches(quantity, yield, limit, costAt)
     return first, cost
 end
 
-function Context:BuyOrCraft(item, quantity, recipe, reagent, count, available, spent)
+function Context:BuyOrCraft(item, quantity, recipe, reagent, count, available, spent, skill)
     local function Cost(casts)
         local finished = self:Buy(item, math.max(0, quantity - casts * recipe.yield), false,
             spent and spent[item])
@@ -175,7 +179,7 @@ function Context:BuyOrCraft(item, quantity, recipe, reagent, count, available, s
     end
     local casts, total = CheapestBatches(quantity, recipe.yield, limit, Cost)
     if casts > 0 then
-        total = total + self:ComponentFee(recipe)
+        total = total + self:ComponentFee(recipe, skill)
         local direct = Cost(0)
         if direct <= total then return 0, direct end
     end
@@ -273,7 +277,7 @@ function Context:Supply(item, skill, needed, pool)
                 local available = rawBags + rawBank
                 for _, output in ipairs(pool and pool[reagent] or {}) do available = available + output.quantity end
                 local casts, combined = self:BuyOrCraft(item, toSource, recipe, reagent, count, available,
-                    needed and self.spent)
+                    needed and self.spent, skill)
                 if casts > 0 and combined < quantity * MISSING_COST then
                     local unit = combined / quantity
                     if not quote or unit < quote.cost then
@@ -285,7 +289,7 @@ function Context:Supply(item, skill, needed, pool)
                 cost, materialGain = self:Materials(recipe.mats, skill)
             end
             if cost then
-                local fee = toSource > 0 and self:ComponentFee(recipe) or 0
+                local fee = toSource > 0 and self:ComponentFee(recipe, skill) or 0
                 local unit = (cost / recipe.yield * toSource + fee) / quantity
                 if not quote or unit < quote.cost then
                     local chance = recipe.profession == self.profession and Chance(recipe, skill, true, self.skillUpMultiplier) or 0
@@ -322,21 +326,16 @@ function Context:Materials(mats, skill, crafts)
     return cost, gain
 end
 
-function Context:Unlock(recipe, previewSpecialty)
+function Context:Unlock(recipe, previewSpecialty, skill)
     if self.options.known(recipe) then return 0 end
-    if recipe.spec and not previewSpecialty and not self.options.hasSpec(recipe.spec) then return nil end
-    if recipe.unlockMats then
-        if self.options.level < 50 then return nil end
+    if recipe.spec and not previewSpecialty and not self.options.hasSpec(recipe.spec) then return end
+    local method = addon.RecipeLearningMethod(recipe, skill, self.options)
+    if method == "owned" or method == "starter" then return 0 end
+    if method == "trainer" then return self:TrainerPrice(recipe) or 0 end
+    if method == "book" then return self:DirectPrice(recipe.book, 1, true) end
+    if method == "quest" and self.options.level >= 50 then
         return self:Materials(recipe.unlockMats, recipe.learn)
     end
-    if recipe.book then
-        if self.options.hasItem(recipe.book) then return 0 end
-        return self:DirectPrice(recipe.book, 1, true)
-    end
-    if recipe.source == "trainer" or recipe.source == "starter" then
-        return self:TrainerPrice(recipe) or 0
-    end
-    return nil
 end
 
 local AH_PROCEEDS = 0.95
@@ -410,13 +409,22 @@ local function Candidates(context)
     for _, recipe in ipairs(addon.recipes[context.profession] or {}) do
         if not recipe.tool and not recipe.cooldown and recipe.gray > recipe.learn
             and not (context.options.excluded and context.options.excluded[recipe.id]) then
-            local unlock = context:Unlock(recipe)
-            if unlock ~= nil then
-                candidates[#candidates + 1] = {recipe = recipe, fee = unlock}
+            local fee = context:Unlock(recipe, false, recipe.learn)
+            local training = addon.RecipeTrainingSkill(recipe, context.options)
+            local later = recipe.bookSkill and recipe.bookSkill > recipe.learn and recipe.bookSkill
+            local trainerLater = training and training > recipe.learn and training
+            if fee ~= nil or later and context:Unlock(recipe, false, later) ~= nil
+                or trainerLater and context:Unlock(recipe, false, trainerLater) ~= nil then
+                candidates[#candidates + 1] = {recipe = recipe, fee = fee, variable = later or trainerLater}
             end
         end
     end
     return candidates
+end
+
+local function UnlockFee(context, candidate, skill)
+    if candidate.variable then return context:Unlock(candidate.recipe, false, skill) end
+    return candidate.fee
 end
 
 -- A backward pass prices the choice of starting a recipe and the choice of
@@ -435,9 +443,10 @@ local function Optimize(context, candidates, startSkill, target)
         for _, candidate in ipairs(candidates) do
             local recipe = candidate.recipe
             local chance = context:Chance(recipe, skill)
-            if chance then
+            local fee = chance and UnlockFee(context, candidate, skill)
+            if fee ~= nil then
                 local price, gain = context:CraftPrice(recipe, skill, candidate.batchSkills)
-                if price then choices[#choices + 1] = {candidate = candidate, cost = price / (chance + gain)} end
+                if price then choices[#choices + 1] = {candidate = candidate, fee = fee, cost = price / (chance + gain)} end
             end
         end
         if #choices == 0 then
@@ -460,7 +469,7 @@ local function Optimize(context, candidates, startSkill, target)
             local tail = continue and keep or stop
             local segment = {cost = edge.cost + tail.cost, last = continue and keep.last or skill + 1}
             current[id] = segment
-            local fullCost = segment.cost + candidate.fee
+            local fullCost = segment.cost + edge.fee
             if not bestChoice or fullCost < bestChoice.cost then
                 bestChoice = {cost = fullCost, recipe = candidate.recipe, last = segment.last}
             end
@@ -595,7 +604,7 @@ local function Spend(context, row, pool, item, quantity, skill, isBook, direct)
     end
     local produced = casts * recipe.yield
     if produced < quantity then BuyDirect(context, row, item, quantity - produced) end
-    context:PayTrainer(row, recipe)
+    context:PayTrainer(row, recipe, skill)
     context.resolving[item] = true
     local missing = row.missing
     for reagent, count in pairs(recipe.mats) do
@@ -659,15 +668,17 @@ end
 local function SpendUnlock(context, row, pool, recipe, trained, skill)
     if trained[recipe.id] or context.options.known(recipe) then return end
     trained[recipe.id] = true
+    if context.paidFees[recipe.id] then return end
+    local method = addon.RecipeLearningMethod(recipe, skill, context.options)
     row.detail = recipe.detail
-    if recipe.unlockMats then
+    if method == "quest" then
         SpendMaterials(context, row, pool, recipe.unlockMats, 1, skill)
-    elseif recipe.book and not context.options.hasItem(recipe.book) then
+    elseif method == "book" then
         Spend(context, row, pool, recipe.book, 1, skill, true)
-    elseif recipe.book then
+    elseif method == "owned" then
         row.detail = "Learn the plan you already own."
-    else
-        context:PayTrainer(row, recipe)
+    elseif method == "trainer" then
+        context:PayTrainer(row, recipe, skill)
     end
 end
 
@@ -857,7 +868,7 @@ end
 local function AddPrep(context, output, pool, trained, skill, prep, fallback, limit)
     local row = NewStep(skill, skill)
     row.name, row.detail, row.preparation = prep.name, prep.detail, true
-    row.trainingRank = prep.cap
+    row.trainingRank, row.toolRecipe = prep.cap, prep.recipe
     if prep.recipe then
         SpendUnlock(context, row, pool, prep.recipe, trained, skill)
         row.detail = prep.detail
@@ -898,12 +909,14 @@ function addon.RoutePriceTargets(profession, startSkill, target, options)
             end
         end
     end
-    local function VisitRecipe(recipe, skill)
+    local function VisitRecipe(recipe, skill, first)
         for item in pairs(recipe.mats) do Visit(item, skill) end
         if options.known(recipe) then return end
-        if recipe.unlockMats then
+        local method = addon.RecipeLearningMethod(recipe, first or skill, options)
+        if method == "quest" then
             for item in pairs(recipe.unlockMats) do Visit(item, skill) end
-        elseif recipe.book and not options.hasItem(recipe.book) then
+        elseif method == "book" or not method and recipe.bookSkill and skill >= recipe.bookSkill
+            and addon.RecipeLearningMethod(recipe, recipe.bookSkill, options) == "book" then
             Visit(recipe.book, skill, true)
         end
     end
@@ -914,8 +927,8 @@ function addon.RoutePriceTargets(profession, startSkill, target, options)
             and not (options.excluded and options.excluded[recipe.id])
             and (not recipe.spec or options.known(recipe) or options.hasSpec(recipe.spec))
             and (options.known(recipe) or recipe.unlockMats and options.level >= 50
-                or not recipe.unlockMats and (recipe.book or recipe.source == "trainer" or recipe.source == "starter")) then
-            VisitRecipe(recipe, last)
+                or not recipe.unlockMats and (recipe.book or addon.RecipeTrainingSkill(recipe, options) or recipe.source == "starter")) then
+            VisitRecipe(recipe, last, math.max(startSkill, recipe.learn, context:FirstCraftSkill(recipe)))
             for material in pairs(options.disenchant and options.disenchant[recipe.output] or {}) do
                 Visit(material, last)
             end
@@ -1003,7 +1016,8 @@ local function Present(context, ranges, startSkill, reached, target, cap, toolSt
 end
 
 local function EstimatedSegment(context, candidate, from, to)
-    local cost = candidate.fee
+    local cost = UnlockFee(context, candidate, from)
+    if cost == nil then return end
     for skill = from, to - 1 do
         local chance = context:Chance(candidate.recipe, skill)
         if not chance then return nil end
@@ -1143,7 +1157,7 @@ local function SpecialtyOffers(context, startSkill, target)
             local proceeds = price and price * recipe.yield * AH_PROCEEDS
             local _, value = context:OutputValue(recipe.output)
             if proceeds and proceeds > math.max(value.vendor, value.disenchant or 0) * recipe.yield
-                and context:Unlock(recipe, true) ~= nil then
+                and context:Unlock(recipe, true, from) ~= nil then
                 local preview = NewStep(from, to)
                 local purchase = NewContext(context.profession, options)
                 local pool = {}
@@ -1198,7 +1212,7 @@ function addon.PlanRoute(profession, startSkill, target, options, replacement)
             for _, candidate in ipairs(candidates) do
                 if candidate.recipe ~= row.recipe then
                     local estimate = EstimatedSegment(context, candidate, row.from, row.to)
-                    if estimate and alreadyInRoute[candidate.recipe.id] then estimate = estimate - candidate.fee end
+                    if estimate and alreadyInRoute[candidate.recipe.id] then estimate = estimate - UnlockFee(context, candidate, row.from) end
                     if estimate and estimate <= baseline + math.max(500, baseline * 0.25) then
                         choices[#choices + 1] = {
                             recipe = candidate.recipe,

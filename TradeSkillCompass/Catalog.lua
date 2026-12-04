@@ -192,6 +192,49 @@ local throttled = {
 }
 local engineeringSpecializations = { [20219] = true, [20222] = true }
 
+-- Some teaching items coexist with an NPC lesson at a different skill.
+-- Entries are the observed training skill, reference fee in copper and, when
+-- records are limited to one faction, the side with a confirmed trainer.
+local bookLessons = {}
+local function RegisterLessons(first, last, skill, fee, faction)
+    for id = first, last do
+        bookLessons[id] = {skill = skill, fee = fee, faction = faction}
+    end
+end
+RegisterLessons(3450, 3450, 175, 6000) -- Elixir of Lesser Fortitude
+RegisterLessons(4094, 4094, 175, 500, "Horde") -- Slagg, Barbecued Buzzard Wing
+RegisterLessons(7771, 7771, 70, 200) -- Enchant Cloak - Minor Protection
+RegisterLessons(7863, 7863, 125, 1400) -- Enchant Boots - Minor Stamina
+RegisterLessons(1252229, 1252231, 35, 100) -- Copper boots
+RegisterLessons(1252305, 1252309, 150, 4250) -- Blacksmithing belts
+RegisterLessons(1255075, 1255081, 150, 2000) -- Leatherworking belts
+RegisterLessons(1255143, 1255146, 35, 500) -- Leatherworking boots and slippers
+RegisterLessons(1257368, 1257369, 35, 500) -- Novice sashes
+RegisterLessons(1257426, 1257431, 150, 1450) -- Tailoring slippers
+
+function addon.RecipeTrainingSkill(recipe, options)
+    local observed = options.trainerSkills and options.trainerSkills[recipe.id]
+    if observed then return observed end
+    local lesson = recipe.lesson
+    if lesson and (not lesson.faction or lesson.faction == options.faction) then return lesson.skill end
+    if recipe.source == "trainer" then return recipe.learn end
+end
+
+-- This method is shared by the optimizer, the shopping list and the source display.
+function addon.RecipeLearningMethod(recipe, skill, options)
+    if options.known(recipe) then return "known" end
+    if recipe.profession == 186 then skill = options.mining or 0 end
+    if recipe.source == "starter" then return "starter" end
+    local alternate = recipe.alternateBook
+    if alternate and skill >= alternate.skill and options.hasItem(alternate.item) then return "owned", alternate.item end
+    local usableBook = recipe.book and skill >= (recipe.bookSkill or recipe.learn)
+    if usableBook and options.hasItem(recipe.book) then return "owned", recipe.book end
+    local training = addon.RecipeTrainingSkill(recipe, options)
+    if training and skill >= training then return "trainer" end
+    if recipe.unlockMats then return "quest" end
+    if usableBook then return "book" end
+end
+
 addon.recipes = {}
 addon.trackedItems = {}
 addon.auctionItems = {}
@@ -216,6 +259,14 @@ for profession, rows in pairs(addon.recipeData) do
             profession = profession, cooldown = throttled[id] or name:find("^Transmute:") ~= nil,
             station = addon.recipeStations[id], requiredTool = addon.recipeTools[id],
         }
+        recipe.lesson = bookLessons[id]
+        recipe.alternateBook = addon.alternateTeachingItems and addon.alternateTeachingItems[id]
+        if recipe.lesson or recipe.alternateBook then
+            recipe.bookSkill = learn
+            recipe.learn = math.min(learn, recipe.lesson and recipe.lesson.skill or learn,
+                recipe.alternateBook and recipe.alternateBook.skill or learn)
+        end
+        if id == 8604 then recipe.source = "starter" end -- Herb Baked Egg is granted with Cooking.
         if recipe.book and source == "quest" and platePlan[recipe.book] then
             recipe.unlockMats = {[12359] = platePlan[recipe.book]}
             recipe.detail = "Derotain Mudsipper, Gadgetzan (requires character level 50)."
