@@ -54,7 +54,7 @@ geterrorhandler = function() return error end
 local priceScan, checking, owned, deferred, waiting
 local prices = {[765]={price=10}, [2447]={price=10}, [3371]={price=10}}
 local snapshot = {prices=prices, count=3, at=100}
-for _, module in ipairs({"Recipes","VendorData","Disenchant","Requirements","Catalog","TrainerFees","Planner","Purchasing","Panel"}) do
+for _, module in ipairs({"Recipes","VendorData","Disenchant","Requirements","Catalog","TrainerData","Trainers","TrainerFees","Planner","Purchasing","Panel"}) do
     assert(loadfile(module .. ".lua"))(addonName, addon)
 end
 local potion = addon.recipeByID[7183]

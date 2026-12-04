@@ -231,11 +231,12 @@ local function QueueTrainingCheck()
         local notices = TradeSkillCompassCharacterDB.rankNotices
         local faction, level = UnitFactionGroup("player"), UnitLevel("player")
         if not faction or not level or level < 1 then return end
+        local origin = addon.TrainerOrigin and addon.TrainerOrigin()
         for _, profession in ipairs(addon.professions) do
             local id = profession[1]
             local skill, cap = addon.GetSkill(id)
             if skill > 0 and (cap == 75 or cap == 150 or cap == 225) then
-                local rank = addon.GetTrainingRank(id, cap / 75 + 1, faction)
+                local rank = addon.GetTrainingRank(id, cap / 75 + 1, faction, origin)
                 local status = addon.TrainingStatus(rank, skill, cap, level)
                 if status then
                     local key = cap .. ":" .. status
@@ -276,17 +277,20 @@ local function SaveKnownRecipes()
 end
 
 local function CaptureTrainer()
-    if not GetNumTrainerServices or not GetTrainerServiceCost or not GetTrainerServiceInfo then return end
+    if not GetNumTrainerServices or not GetTrainerServiceItemLink then return end
+    local services = {}
     for index = 1, GetNumTrainerServices() do
-        local price = GetTrainerServiceCost(index)
-        if price and price > 0 then
-            local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(index)
-            local id = link and tonumber(link:match("spell:(%d+)") or link:match("enchant:(%d+)"))
-            if id and addon.recipeByID[id] then
+        local link = GetTrainerServiceItemLink(index)
+        local id = link and tonumber(link:match("spell:(%d+)") or link:match("enchant:(%d+)"))
+        if id then
+            services[id] = true
+            local price = GetTrainerServiceCost and GetTrainerServiceCost(index)
+            if price and price > 0 and addon.recipeByID[id] then
                 TradeSkillCompassCharacterDB.trainerFees[id] = price
             end
         end
     end
+    if addon.RecordTrainerServices(services) then addon.OnTrainerLocationChanged() end
 end
 
 local function ObserveMerchant()
@@ -543,6 +547,11 @@ events:RegisterEvent("TRADE_SKILL_SHOW")
 events:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 events:RegisterEvent("SKILL_LINES_CHANGED")
 events:RegisterEvent("PLAYER_LEVEL_UP")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+events:RegisterEvent("ZONE_CHANGED")
+events:RegisterEvent("ZONE_CHANGED_INDOORS")
+events:RegisterEvent("PLAYER_STOPPED_MOVING")
 events:RegisterEvent("TRAINER_SHOW")
 events:RegisterEvent("TRAINER_UPDATE")
 events:RegisterEvent("MERCHANT_SHOW")
@@ -569,6 +578,9 @@ events:SetScript("OnEvent", function(_, event, id, success)
         C_Timer.After(0, CreateAuctionButton)
     elseif not addon.market then
         return
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA"
+        or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "PLAYER_STOPPED_MOVING" then
+        addon.OnTrainerLocationChanged()
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         OutputDataLoaded(id, success)
     elseif event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP" then

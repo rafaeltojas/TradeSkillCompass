@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.5
+
+The route now suggests a nearby trainer for each lesson you need and for your next profession rank. Open a step to see the NPC, map and coordinates. Suggestions follow your location and faction, and the addon remembers additional lessons you see at trainers. Cooking and First Aid still point to the book or quest when required.
+
 ## 1.8.4
 
 The route now finds ingredients you can make from the recipes in your profession. Making oils, converting leather, or crafting engineering parts can give you skill and reduce how many finished items you need. The shopping list reflects those gains, and nested crafts appear in the order you need them. Making a required enchanting rod or engineering tool also counts when it guarantees a skill point.

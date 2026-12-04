@@ -1,5 +1,6 @@
 local addonName, addon = ...
 local panel, plan, planOptions
+local trainerOrigin, trainerFaction
 local profession, professionName = 164, "Blacksmithing"
 local tab, expanded, compareCash, allowGreen = "route", nil, false, true
 local shoppingView, shoppingExpanded, specialtyExpanded = "all", nil, nil
@@ -595,17 +596,26 @@ local function ShowEssenceConversions(scope, indent)
     end
 end
 
+local function RankHint(step)
+    if not step.trainingRank then return end
+    local rank = addon.GetTrainingRank(profession, step.trainingRank / 75, trainerFaction, trainerOrigin)
+    return rank and rank.detail or step.detail
+end
+
 local function EachTrainingFee(step, show)
-    if step.trainingRank and step.training then show("Rank training", step.training) end
+    if step.trainingRank and step.training then show("Rank training", step.training, RankHint(step)) end
     for _, lesson in ipairs(step.lessons or {}) do
         local label = lesson.fee == nil and "Trainer fee unavailable" or lesson.source
-        show(label .. " · " .. lesson.name, lesson.fee)
+        local location, group = addon.FindTrainer(lesson.spell, trainerFaction, trainerOrigin)
+        local hint = location and ((group <= 3 and "Nearby trainer · " or "Known trainer · ") .. location)
+            or "Trainer location not recorded for your faction."
+        show(label .. " · " .. lesson.name, lesson.fee, hint)
     end
 end
 
 local function ShowTrainingFees(step)
-    EachTrainingFee(step, function(label, fee)
-        AddLine(label, "detail", {indent = TEXT_COLUMN, total = fee, metric = "training"})
+    EachTrainingFee(step, function(label, fee, hint)
+        AddLine(label, "detail", {indent = TEXT_COLUMN, total = fee, metric = "training", note = hint})
     end)
 end
 
@@ -620,7 +630,7 @@ local function ShowRoute()
         AddLine(step.name, "step", {
             range = StepRange(step), quantity = CraftCount(step), price = step.gross,
             total = step.returned - step.gross, metric = "net", open = open,
-            note = StepNote(step, step.trainingRank and step.detail or requirement, open),
+            note = StepNote(step, RankHint(step) or requirement, open),
             warning = step.trainingRank or requirement ~= nil,
             action = function(row) ToggleStep(index, row) end,
         })
@@ -771,7 +781,7 @@ local function ShowShopping()
         panel.stepOffsets[index] = panel.contentHeight
         AddLine(StepTitle(step), "step", {
             range = StepRange(step), total = step.gross, metric = "cash", open = open,
-            note = StepNote(step, requirement, open), warning = requirement ~= nil,
+            note = StepNote(step, RankHint(step) or requirement, open), warning = requirement ~= nil,
             action = function(row) ToggleStep(index, row) end,
         })
         if open then
@@ -792,7 +802,7 @@ local function ShowTrainers()
     local skill, cap = addon.GetSkill(profession)
     local level = UnitLevel("player") or 0
     for index = 1, 4 do
-        local rank = addon.GetTrainingRank(profession, index, faction)
+        local rank = addon.GetTrainingRank(profession, index, faction, trainerOrigin)
         local status = skill > 0 and addon.TrainingStatus(rank, skill, cap, level)
         local title = ("%s  ·  %d–%d"):format(rank.name, math.max(1, rank.previous), rank.cap)
         if cap and cap >= rank.cap then title = title .. "  ·  Learned"
@@ -800,7 +810,9 @@ local function ShowTrainers()
         elseif status == "level" then title = title .. ("  ·  At cap — reach level %d"):format(rank.level)
         elseif status == "available" then title = title .. "  ·  Available now" end
         local locations
-        if rank.alliance then
+        if rank.recommended then
+            locations = "Train with " .. rank.recommended
+        elseif rank.alliance then
             local horde, alliance = "Horde: " .. rank.horde, "Alliance: " .. rank.alliance
             locations = faction == "Alliance" and alliance .. "\n" .. horde or horde .. "\n" .. alliance
         else
@@ -812,6 +824,7 @@ end
 
 Render = function(reset)
     if not panel then return end
+    trainerOrigin, trainerFaction = addon.TrainerOrigin(), UnitFactionGroup("player")
     local previous = reset and 0 or panel.scroll:GetVerticalScroll()
     local showShopping = tab == "shopping" and plan ~= nil
     panel.shoppingActions:SetShown(showShopping)
@@ -848,6 +861,16 @@ function addon.OnTrainingUpdated()
     if panel and panel:IsShown() and tab == "trainers" then Render(false) end
 end
 
+local locationRefreshQueued
+function addon.OnTrainerLocationChanged()
+    if not panel or not panel:IsShown() or locationRefreshQueued then return end
+    locationRefreshQueued = true
+    C_Timer.After(0.2, function()
+        locationRefreshQueued = false
+        if panel:IsShown() then Render(false) end
+    end)
+end
+
 local function CopyShopping()
     if not plan then return end
     local lines = {
@@ -874,8 +897,9 @@ local function CopyShopping()
         lines[#lines + 1] = ("Working Overtime · %d/5 · +%d%% estimated skill-up chance"):format(
             rank, addon.WorkingOvertimePercent(rank))
     end
-    local function AddHeading(title, cost)
+    local function AddHeading(title, cost, hint)
         lines[#lines + 1] = "  " .. title .. (cost and " · " .. Money(cost) or "")
+        if hint then lines[#lines + 1] = "    " .. hint end
     end
     local function AddPurchase(item)
         lines[#lines + 1] = ("    %d x %s (%s) · %s"):format(item.quantity, Name(item.id),
@@ -1544,7 +1568,7 @@ function addon.OpenPanel()
         CreatePanel()
     else
         panel:Show()
-        addon.OnTrainingUpdated()
+        Render(false)
         if addon.UsingAuctionatorPrices() or plan and (planOptions.auctionResale
             or (planOptions.workingOvertimeRank or 0) ~= OvertimeRankForPlan()) then
             Calculate()

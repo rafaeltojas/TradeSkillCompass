@@ -132,7 +132,7 @@ function Context:PayTrainer(row, recipe)
     self.paidFees[recipe.id] = true
     local fee, source = self:TrainerPrice(recipe)
     row.lessons = row.lessons or {}
-    row.lessons[#row.lessons + 1] = {name = recipe.name, fee = fee, source = source}
+    row.lessons[#row.lessons + 1] = {spell = recipe.id, name = recipe.name, fee = fee, source = source}
     if fee == nil then
         row.unknownFee = true
         row.unknownFees = (row.unknownFees or 0) + 1

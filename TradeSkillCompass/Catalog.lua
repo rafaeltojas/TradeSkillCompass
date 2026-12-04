@@ -110,7 +110,7 @@ local cookingQuestMats = {[12207] = 12, [7974] = 10, [8932] = 20}
 local rankNames = {}
 for _, p in ipairs(addon.professions) do rankNames[p[1]] = p[2] end
 
-function addon.GetTrainingRank(profession, index, faction)
+function addon.GetTrainingRank(profession, index, faction, origin)
     local rank = ranks[index]
     local locations = rankTrainers[profession] and rankTrainers[profession][index]
     if not locations then return end
@@ -136,6 +136,18 @@ function addon.GetTrainingRank(profession, index, faction)
     if locations[2] then
         if faction == "Alliance" then destination = locations[2]
         elseif faction ~= "Horde" then destination = "Horde: " .. locations[1] .. " / Alliance: " .. locations[2] end
+    end
+    local spells = addon.rankSpells and addon.rankSpells[profession]
+    if origin and action == "Train" and spells then
+        local suggested, group, npcID = addon.FindTrainer(spells[index], faction, origin)
+        if suggested and group <= 4 then
+            local npc = addon.trainerNPCs[npcID]
+            if npc and destination:sub(1, #npc[1] + 1) == npc[1] .. "," then
+                suggested = destination
+            end
+            info.recommended = suggested
+            destination = suggested
+        end
     end
     info.destination = action .. " " .. preposition .. " " .. destination .. "."
     info.requirements = info.learn == 0 and "No prior skill required" or ("From skill %d"):format(info.learn)

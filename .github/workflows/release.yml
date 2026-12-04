@@ -23,6 +23,7 @@ jobs:
           for file in *.lua; do luac5.1 -p "$file"; done
           lua5.1 ../tests/essence-pricing.lua
           lua5.1 ../tests/profession-training.lua
+          lua5.1 ../tests/trainer-locations.lua
           lua5.1 ../tests/trainer-fees.lua
           lua5.1 ../tests/route-components.lua
           lua5.1 ../tests/profession-components.lua
