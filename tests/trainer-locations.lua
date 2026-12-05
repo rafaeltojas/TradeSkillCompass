@@ -12,6 +12,7 @@ end
 local projection = {
     [1454]={1,0,0}, [1411]={1,0,-500}, [1456]={1,9000,7000},
     [1458]={0,0,0}, [1424]={0,2000,2000}, [1434]={0,10000,9000}, [1455]={0,6000,1000},
+    [1412]={1,9000,6500}, [1448]={1,3000,4000}, [1457]={1,8000,9000},
 }
 C_Map = {
     GetBestMapForUnit=function() return map end,
@@ -40,14 +41,42 @@ assert(a.GetTrainingRank(164,3,faction,a.TrainerOrigin()).destination:find("Saru
 x,y=0.822,0.230
 assert(trainer(2662) == 3355)
 map,x,y=1434,0.290,0.755
-assert(trainer(2662) == 2836)
-assert(a.GetTrainingRank(164,3,faction,a.TrainerOrigin()).destination:find("Brikk Keencraft",1,true))
+assert(trainer(2662) == 4596) -- Undercity takes precedence over the local smith.
+assert(a.GetTrainingRank(164,3,faction,a.TrainerOrigin()).destination:find("Saru Steelfury",1,true))
 faction="Alliance"
-assert(trainer(2662)==2836)
+assert(trainer(2662)==2836) -- No confirmed Alliance capital trainer for this recipe.
 map,x,y=1455,0.526,0.408
 assert(a.GetTrainingRank(164,3,faction,a.TrainerOrigin()).destination:find("Bengus Deepforge",1,true))
 -- A neutral trainer's service can be used by either side. Opposing trainers cannot.
 assert(trainer(3538)~=3355 and not a.FindTrainer(3538,"Neutral",a.TrainerOrigin()))
+
+-- Felwood has Expert and Artisan Alchemy. Only Expert also has capital trainers.
+map,x,y=1448,0.515,0.820
+for side, instructor in pairs({Horde="Doctor Herbert Halsey", Alliance="Ainethil"}) do
+    local rank = a.GetTrainingRank(171,3,side,a.TrainerOrigin())
+    assert(rank.recommended:find(instructor,1,true))
+    assert(a.GetRankSteps(171,150,151,150,side)[150].detail == rank.detail)
+    assert(a.GetTrainingRank(171,4,side,a.TrainerOrigin()).recommended:find("Shurome",1,true))
+end
+
+-- The very same recipe ranks Orgrimmar first from Durotar and Thunder Bluff
+-- first from Mulgore. All other recorded trainers stay in the recipe list.
+faction="Horde"
+for _, place in ipairs({{1411,1454},{1412,1456}}) do
+    map,x,y=place[1],0.52,0.41
+    local choices = {}
+    local location, _, id, capital = a.FindTrainer(2662,faction,a.TrainerOrigin(),choices)
+    assert(capital == place[2] and choices[1].id == id and choices[1].location == location)
+    local sources = a.RecipeLearningSources(a.recipeByID[2662],50,
+        {faction=faction, known=function() return false end, hasItem=function() return false end},a.TrainerOrigin())
+    assert(sources[1].note:sub(1,#location) == location)
+    local foundLocalSmith
+    for _, entry in ipairs(choices) do
+        if entry.id == 2836 then foundLocalSmith = true end
+        if foundLocalSmith then assert(not entry.geo.capital) end
+    end
+    assert(foundLocalSmith)
+end
 
 -- Use world distance on other maps. Unrelated continents can use identical
 -- XY coordinates, and must never be compared as if on one map.

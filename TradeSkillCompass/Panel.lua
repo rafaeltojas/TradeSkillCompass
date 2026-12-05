@@ -613,8 +613,8 @@ local function EachTrainingFee(step, show, skipSpell)
     if step.trainingRank and step.training then show("Rank training", step.training, RankHint(step)) end
     for _, lesson in ipairs(step.lessons or {}) do
         local label = lesson.fee == nil and "Trainer fee unavailable" or lesson.source
-        local location, group = addon.FindTrainer(lesson.spell, trainerFaction, trainerOrigin)
-        local hint = location and ((group <= 3 and "Nearby trainer · " or "Known trainer · ") .. location)
+        local location, _, _, capital = addon.FindTrainer(lesson.spell, trainerFaction, trainerOrigin)
+        local hint = location and ((capital and "Capital trainer · " or "Trainer · ") .. location)
             or "Trainer location not recorded for your faction."
         if lesson.spell ~= skipSpell then show(label .. " · " .. lesson.name, lesson.fee, hint) end
     end

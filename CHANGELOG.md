@@ -1,5 +1,9 @@
 # What's new in TradeSkill Compass
 
+## 1.8.11
+
+For profession ranks and individual recipes, the planner now recommends the closest capital where your faction can learn the skill. If several capitals offer it, your current capital comes first. When only out-of-town trainers teach it, the nearest known trainer comes first. Horde players can now see Doctor Herbert Halsey in Undercity for Expert Alchemy even while in Felwood.
+
 ## 1.8.10
 
 - Expand a recipe to see its known learning options, even if you already know it. Trainers appear first, with the closest confirmed instructor for your faction at the top. Recipe items, vendors, drops and quests remain visible where recorded.

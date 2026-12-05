@@ -43,14 +43,24 @@ function addon.TrainerOrigin()
 end
 
 local geography = setmetatable({}, {__mode="k"})
+local capitals = {
+    [1453] = true, -- Stormwind
+    [1454] = true, -- Orgrimmar
+    [1455] = true, -- Ironforge
+    [1456] = true, -- Thunder Bluff
+    [1457] = true, -- Darnassus
+    [1458] = true, -- Undercity
+}
 local function Geography(npc)
     local cached = geography[npc]
     if cached then return cached end
     local map = npc[3]
     local info = MapInfo(map)
-    local geo = {zone = info and info.name or addon.trainerMapNames[map] or npc[6]}
+    local geo = {zone = info and info.name or addon.trainerMapNames[map] or npc[6],
+        capital = capitals[map] and map}
     local ancestor = info
     while ancestor and ancestor.mapType ~= 2 do
+        if capitals[ancestor.mapID] then geo.capital = ancestor.mapID end
         local parent = ancestor.parentMapID
         if not parent or parent <= 0 or parent == ancestor.mapID then break end
         ancestor = MapInfo(parent)
@@ -85,24 +95,38 @@ local function TrainerLocation(npc, geo)
     return location
 end
 
+local function PreferredTrainer(a, b)
+    if a.capitalPriority ~= b.capitalPriority then return a.capitalPriority < b.capitalPriority end
+    if a.group ~= b.group then return a.group < b.group end
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    return a.id < b.id
+end
+
 function addon.FindTrainer(spell, faction, origin, list)
     if not spell or (faction ~= "Horde" and faction ~= "Alliance") then return end
     origin = origin or addon.TrainerOrigin()
     local side = faction:sub(1, 1)
-    local best, bestGeo, bestGroup, bestDistance, bestID
-    local seen = list and {}
+    local best
+    local seen = {}
     local function Consider(id, npc)
-        if not npc or (npc[2] ~= side and npc[2] ~= "B") then return end
+        if seen[id] or not npc or (npc[2] ~= side and npc[2] ~= "B") then return end
+        seen[id] = true
         local geo = Geography(npc)
         local group, distance = Distance(npc, geo, origin)
-        if list and not seen[id] then
-            seen[id] = true
-            list[#list + 1] = {group = group, distance = distance, id = id, location = TrainerLocation(npc, geo)}
+        local capital = geo.capital
+        local priority = 3
+        if capital then
+            local inCity = origin.map == capital or (origin.parents and origin.parents[capital])
+                or (origin.zone and origin.zone == geo.zone)
+            priority = inCity and 1 or 2
         end
-        if not best or group < bestGroup or group == bestGroup and
-            (distance < bestDistance or distance == bestDistance and id < bestID) then
-            best, bestGeo, bestGroup, bestDistance, bestID = npc, geo, group, distance, id
+        local candidate = {capitalPriority = priority, group = group, distance = distance,
+            id = id, npc = npc, geo = geo}
+        if list then
+            candidate.location = TrainerLocation(npc, geo)
+            list[#list + 1] = candidate
         end
+        if not best or PreferredTrainer(candidate, best) then best = candidate end
     end
     local visits = addon.market and addon.market.trainerVisits
     for _, id in ipairs(addon.trainersBySpell[spell] or {}) do
@@ -112,14 +136,10 @@ function addon.FindTrainer(spell, faction, origin, list)
     for id, visit in pairs(visits or {}) do
         if visit.spells[spell] then Consider(id, visit.npc) end
     end
-    if list then
-        table.sort(list, function(a, b)
-            if a.group ~= b.group then return a.group < b.group end
-            if a.distance ~= b.distance then return a.distance < b.distance end
-            return a.id < b.id
-        end)
+    if list then table.sort(list, PreferredTrainer) end
+    if best then
+        return best.location or TrainerLocation(best.npc, best.geo), best.group, best.id, best.geo.capital
     end
-    if best then return TrainerLocation(best, bestGeo), bestGroup, bestID end
 end
 
 -- Keep the complete set of known learning methods visible independently

@@ -138,9 +138,9 @@ function addon.GetTrainingRank(profession, index, faction, origin)
         elseif faction ~= "Horde" then destination = "Horde: " .. locations[1] .. " / Alliance: " .. locations[2] end
     end
     local spells = addon.rankSpells and addon.rankSpells[profession]
-    if origin and action == "Train" and spells then
-        local suggested, group, npcID = addon.FindTrainer(spells[index], faction, origin)
-        if suggested and group <= 4 then
+    if action == "Train" and spells and faction then
+        local suggested, group, npcID, capital = addon.FindTrainer(spells[index], faction, origin)
+        if suggested and (capital or group <= 4) then
             local npc = addon.trainerNPCs[npcID]
             if npc and destination:sub(1, #npc[1] + 1) == npc[1] .. "," then
                 suggested = destination

@@ -40,7 +40,7 @@ Limited-stock vendor offers are excluded from material costs. The route can use 
 
 ## Recipe learning options
 
-Expand a step in Route or Shopping List, or a recipe in Specializations, to see its known sources. The planner checks your faction, the skill at that step and any teaching item in your bags or bank. Trainer locations appear closest first when positions are available. Only the selected method is included in the cost.
+Expand a step in Route or Shopping List, or a recipe in Specializations, to see its known sources. The planner checks your faction, the skill at that step and any teaching item in your bags or bank. For recipes and profession ranks, the planner recommends the closest eligible capital trainer. When only out-of-town trainers teach the skill, it recommends the nearest one with a known location. Only the selected method is included in the cost.
 
 ## Data and credits
 
